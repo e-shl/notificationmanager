@@ -1,0 +1,503 @@
+package com.notificationmanager.app.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.notificationmanager.app.R
+import com.notificationmanager.app.data.BackupManager
+import com.notificationmanager.app.data.PrefsRepository
+import com.notificationmanager.app.engine.HybridNotificationEngine
+import com.notificationmanager.app.model.*
+import com.notificationmanager.app.service.DaemonNotificationListener
+import rikka.shizuku.Shizuku
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+@Composable
+fun SnoozeRegistryScreen(
+    engine: HybridNotificationEngine,
+    repository: PrefsRepository,
+    onOpenSettingsTab: () -> Unit,
+    onOpenShadeTab: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val backupManager = remember(repository) { BackupManager(repository) }
+    val scope = rememberCoroutineScope()
+    var snoozedList by remember { mutableStateOf<List<SnoozedNotificationItem>>(emptyList()) }
+    var thirdPartyListeners by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var engineStatus by remember { mutableStateOf(engine.getEngineStatus()) }
+
+    var pendingMissingQueue by remember { mutableStateOf<List<SnoozedBackupEntry>>(emptyList()) }
+    var createdRulesCount by remember { mutableIntStateOf(0) }
+
+    val rules by repository.rulesFlow.collectAsState()
+    val snoozeRules = remember(rules) { rules.filter { it.action == RuleAction.SNOOZE_100Y && it.enabled } }
+    val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
+
+    fun refresh() {
+        scope.launch {
+            isLoading = true
+            engineStatus = engine.getEngineStatus()
+            thirdPartyListeners = engine.getThirdPartyNotificationListeners()
+            snoozedList = engine.getSnoozedNotifications()
+            isLoading = false
+        }
+    }
+
+    fun processSnoozedRestore(rawJson: String) {
+        scope.launch {
+            val entries = runCatching { backupManager.parseSnoozedBackup(rawJson) }.getOrNull()
+            if (entries == null) {
+                Toast.makeText(context, context.getString(R.string.backup_invalid_json), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val activeNow = engine.getActiveNotifications()
+            val missing = mutableListOf<SnoozedBackupEntry>()
+            for (entry in entries) {
+                val rule = backupManager.findMatchingSnoozeRule(entry)
+                if (rule == null) {
+                    missing.add(entry)
+                } else {
+                    activeNow.filter {
+                        it.packageName == entry.packageName &&
+                            (entry.title.isBlank() || it.title.contains(entry.title, ignoreCase = true))
+                    }.forEach { engine.snoozeForOneYear(it) }
+                }
+            }
+            createdRulesCount = 0
+            if (missing.isNotEmpty()) {
+                pendingMissingQueue = missing
+            } else {
+                Toast.makeText(context, context.getString(R.string.snooze_restore_done, 0), Toast.LENGTH_SHORT).show()
+                refresh()
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val json = backupManager.exportSnoozedJson(snoozedList, engine.getActiveNotifications())
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                    Toast.makeText(context, context.getString(R.string.backup_exported_ok), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull().orEmpty()
+            if (raw.isNotBlank()) processSnoozedRestore(raw)
+        }
+    }
+
+    val currentMissing = pendingMissingQueue.firstOrNull()
+    if (currentMissing != null) {
+        val meta = engine.getAppMeta(currentMissing.packageName)
+        AlertDialog(
+            onDismissRequest = {
+                val next = pendingMissingQueue.drop(1)
+                pendingMissingQueue = next
+                if (next.isEmpty()) {
+                    Toast.makeText(context, context.getString(R.string.snooze_restore_done, createdRulesCount), Toast.LENGTH_SHORT).show()
+                    refresh()
+                }
+            },
+            title = { Text(stringResource(R.string.snooze_restore_missing_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.snooze_restore_missing_body,
+                        currentMissing.title.ifBlank { meta.label },
+                        currentMissing.packageName
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        backupManager.createRuleFromSnoozedEntry(currentMissing)
+                        createdRulesCount++
+                        scope.launch {
+                            engine.getActiveNotifications().filter {
+                                it.packageName == currentMissing.packageName &&
+                                    (currentMissing.title.isBlank() || it.title.contains(currentMissing.title, ignoreCase = true))
+                            }.forEach { engine.snoozeForOneYear(it) }
+                            val next = pendingMissingQueue.drop(1)
+                            pendingMissingQueue = next
+                            if (next.isEmpty()) {
+                                Toast.makeText(context, context.getString(R.string.snooze_restore_done, createdRulesCount), Toast.LENGTH_SHORT).show()
+                                refresh()
+                            }
+                        }
+                    },
+                    shape = DesignTokens.ButtonShape
+                ) {
+                    Text(stringResource(R.string.action_create_rule_sig))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val next = pendingMissingQueue.drop(1)
+                        pendingMissingQueue = next
+                        if (next.isEmpty()) {
+                            Toast.makeText(context, context.getString(R.string.snooze_restore_done, createdRulesCount), Toast.LENGTH_SHORT).show()
+                            refresh()
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.action_skip))
+                }
+            }
+        )
+    }
+
+    val permVer by engine.permissionVersion.collectAsState()
+    LaunchedEffect(permVer) { refresh() }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = DesignTokens.ScreenPadding),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.ListSpacing),
+        contentPadding = PaddingValues(top = DesignTokens.ScreenPadding, bottom = 16.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.snoozed_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { refresh() },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.action_refresh),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    BackupOverflowMenu(
+                        onExportFile = { exportLauncher.launch("snoozed_backup.json") },
+                        onImportFile = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        onCopyClipboard = {
+                            scope.launch {
+                                val json = backupManager.exportSnoozedJson(snoozedList, engine.getActiveNotifications())
+                                clipboard.setText(AnnotatedString(json))
+                                Toast.makeText(context, context.getString(R.string.backup_copied_ok), Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onPasteClipboard = {
+                            val raw = clipboard.getText()?.text.orEmpty()
+                            if (raw.isNotBlank()) processSnoozedRestore(raw)
+                        }
+                    )
+                }
+            }
+        }
+
+        item {
+            EngineStatusHeader(status = engineStatus, onOpenSettingsTab = onOpenSettingsTab, onOpenShadeTab = onOpenShadeTab)
+        }
+
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = DesignTokens.CardShape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(DesignTokens.CardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (engineStatus.isShizukuReady) stringResource(R.string.shizuku_status_granted) else stringResource(R.string.shizuku_status_denied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (engineStatus.isShizukuReady) DesignTokens.StatusSafe else DesignTokens.StatusDanger,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            if (engineStatus.isShizukuReady) {
+                                val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                                if (launch != null) context.startActivity(launch)
+                            } else {
+                                val ping = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+                                if (ping) {
+                                    runCatching { Shizuku.requestPermission(1001) }
+                                } else {
+                                    val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                                    if (launch != null) context.startActivity(launch)
+                                    else runCatching { Shizuku.requestPermission(1001) }
+                                }
+                            }
+                        },
+                        shape = DesignTokens.ButtonShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 30.dp)
+                    ) {
+                        Text(
+                            text = if (engineStatus.isShizukuReady) stringResource(R.string.action_change) else stringResource(R.string.action_grant),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isLoading) {
+            item {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+
+        item {
+            val listenerAccent = if (thirdPartyListeners.isEmpty()) DesignTokens.StatusSafe else DesignTokens.StatusWarning
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = DesignTokens.CardShape,
+                color = listenerAccent.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, listenerAccent.copy(alpha = 0.4f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(DesignTokens.CardPadding),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Radar, contentDescription = null, tint = listenerAccent, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = stringResource(R.string.third_party_listeners, thirdPartyListeners.size),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    if (thirdPartyListeners.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.third_party_listeners_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        thirdPartyListeners.forEach { listener ->
+                            Text(
+                                text = "• $listener",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = stringResource(R.string.snoozed_timeline_header, snoozedList.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = DesignTokens.StatusInfo,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (snoozedList.isEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.snoozed_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            items(snoozedList, key = { it.key }) { item ->
+                val meta = engine.getAppMeta(item.packageName)
+                ElevatedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = DesignTokens.CardShape
+                ) {
+                    Column(
+                        modifier = Modifier.padding(DesignTokens.CardPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AppIconBadge(drawable = meta.icon, size = 32.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = meta.label,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "${item.packageName} • ID:${item.shortId}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            val isForced = remember(item.key) { engine.isForceSnoozedKey(item.key) }
+                            MicroChip(
+                                text = stringResource(if (isForced) R.string.badge_force_sleeping else R.string.badge_sleeping),
+                                accentColor = if (isForced) DesignTokens.StatusWarning else DesignTokens.StatusInfo
+                            )
+                        }
+
+                        val matchedRuleIdx = remember(item.packageName, snoozeRules) {
+                            snoozeRules.indexOfFirst { it.packageName == "*" || it.packageName == item.packageName }
+                        }
+                        val matchedRule = snoozeRules.getOrNull(matchedRuleIdx)
+
+                        if (item.untilMillis > 0L || matchedRule != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (matchedRule != null) {
+                                    Surface(
+                                        shape = DesignTokens.ChipShape,
+                                        color = DesignTokens.StatusInfo.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, DesignTokens.StatusInfo.copy(alpha = 0.45f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Shield,
+                                                contentDescription = null,
+                                                tint = DesignTokens.StatusInfo,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = "#${matchedRuleIdx + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                color = DesignTokens.StatusInfo
+                                            )
+                                        }
+                                    }
+                                }
+                                if (item.untilMillis > 0L) {
+                                    MicroChip(
+                                        text = stringResource(R.string.wakeup_time, dateFormat.format(Date(item.untilMillis))),
+                                        accentColor = DesignTokens.StatusSafe,
+                                        monospace = true
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "key: ${item.key}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (matchedRule != null) {
+                            FilledTonalButton(
+                                onClick = {
+                                    scope.launch {
+                                        val woken = engine.deleteRuleAndWakeSnoozed(matchedRule)
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.rule_deleted_woken, woken),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        refresh()
+                                    }
+                                },
+                                shape = DesignTokens.ButtonShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                            ) {
+                                Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_delete_rule_and_wake, matchedRuleIdx + 1),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        engine.wakeUpNotification(item.key)
+                                        refresh()
+                                    }
+                                },
+                                shape = DesignTokens.ButtonShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                            ) {
+                                Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.action_wakeup), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

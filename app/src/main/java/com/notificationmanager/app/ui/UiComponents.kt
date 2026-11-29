@@ -1,0 +1,430 @@
+package com.notificationmanager.app.ui
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.notificationmanager.app.R
+import com.notificationmanager.app.model.*
+import rikka.shizuku.Shizuku
+
+object DesignTokens {
+    val ScreenPadding = 16.dp
+    val ListSpacing = 10.dp
+    val CardPadding = 14.dp
+    val CardShape = RoundedCornerShape(16.dp)
+    val ButtonShape = RoundedCornerShape(10.dp)
+    val ChipShape = RoundedCornerShape(6.dp)
+
+    val StatusSafe = Color(0xFF4CAF50)
+    val StatusWarning = Color(0xFFFFA726)
+    val StatusDanger = Color(0xFFEF5350)
+    val StatusInfo = Color(0xFF42A5F5)
+}
+
+@Composable
+fun AppIconBadge(drawable: Drawable?, size: Dp = 32.dp) {
+    val bitmap: ImageBitmap? = remember(drawable) {
+        drawable?.let {
+            runCatching {
+                val w = it.intrinsicWidth.takeIf { width -> width > 0 } ?: 64
+                val h = it.intrinsicHeight.takeIf { height -> height > 0 } ?: 64
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                it.setBounds(0, 0, canvas.width, canvas.height)
+                it.draw(canvas)
+                bmp.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            modifier = Modifier
+                .size(size)
+                .clip(DesignTokens.ChipShape)
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(DesignTokens.ChipShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Android,
+                contentDescription = null,
+                modifier = Modifier.size(size * 0.6f),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+fun MicroChip(
+    text: String,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    monospace: Boolean = false
+) {
+    Surface(
+        color = accentColor.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+        shape = DesignTokens.ChipShape
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+            fontWeight = FontWeight.Medium,
+            color = accentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+fun EngineStatusHeader(
+    status: EngineStatus,
+    onOpenSettingsTab: (() -> Unit)? = null,
+    onOpenShadeTab: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val daemonRamText = remember(status.isDaemonActive) {
+        if (!status.isDaemonActive) "~12"
+        else {
+            val targetProcess = context.packageName
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val pid = am?.runningAppProcesses?.firstOrNull { it.processName == targetProcess }?.pid
+            val pssKb = if (pid != null && pid > 0) {
+                am.getProcessMemoryInfo(intArrayOf(pid)).firstOrNull()?.totalPss ?: 0
+            } else 0
+            if (pssKb > 0) "${(pssKb / 1024).coerceAtLeast(1)}" else "~12"
+        }
+    }
+    val notifAccent = when {
+        !status.isDaemonEnabled -> DesignTokens.StatusWarning
+        !status.isNotifAccessGranted -> DesignTokens.StatusDanger
+        else -> DesignTokens.StatusSafe
+    }
+    val shizukuAccent = if (status.isShizukuReady) DesignTokens.StatusInfo else DesignTokens.StatusDanger
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onOpenSettingsTab != null) Modifier.clickable { onOpenSettingsTab() } else Modifier),
+            shape = DesignTokens.CardShape,
+            color = notifAccent.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, notifAccent.copy(alpha = 0.45f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = DesignTokens.CardPadding, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = when {
+                        !status.isDaemonEnabled -> Icons.Default.NotificationsPaused
+                        !status.isNotifAccessGranted -> Icons.Default.NotificationsOff
+                        else -> Icons.Default.NotificationsActive
+                    },
+                    contentDescription = null,
+                    tint = notifAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            !status.isDaemonEnabled -> stringResource(R.string.perm_notif_paused_title)
+                            !status.isNotifAccessGranted -> stringResource(R.string.notif_access_denied)
+                            else -> stringResource(R.string.notif_access_granted)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = notifAccent
+                    )
+                    Text(
+                        text = when {
+                            !status.isDaemonEnabled && status.isNotifAccessGranted -> stringResource(R.string.perm_notif_paused_sub)
+                            !status.isDaemonEnabled -> stringResource(R.string.perm_notif_paused_no_access_sub)
+                            !status.isNotifAccessGranted -> stringResource(R.string.perm_notif_inactive_sub)
+                            else -> stringResource(R.string.perm_notif_active_sub, daemonRamText)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onOpenShadeTab != null) Modifier.clickable { onOpenShadeTab() } else Modifier),
+            shape = DesignTokens.CardShape,
+            color = shizukuAccent.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, shizukuAccent.copy(alpha = 0.45f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = DesignTokens.CardPadding, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = if (status.isShizukuReady) Icons.Default.VerifiedUser else Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = shizukuAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (status.isShizukuReady) stringResource(R.string.shizuku_status_granted) else stringResource(R.string.shizuku_status_denied),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = shizukuAccent
+                    )
+                    Text(
+                        text = if (status.isShizukuReady) stringResource(R.string.perm_shizuku_active_sub) else stringResource(R.string.perm_shizuku_inactive_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (status.isDaemonEnabled && !status.isBatteryUnrestricted) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = DesignTokens.CardShape,
+                color = DesignTokens.StatusWarning.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, DesignTokens.StatusWarning.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = DesignTokens.CardPadding, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BatteryAlert,
+                        contentDescription = null,
+                        tint = DesignTokens.StatusWarning,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.battery_warning_text),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            runCatching { context.startActivity(intent) }.onFailure {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.fromParts("package", context.packageName, null)
+                                    }
+                                )
+                            }
+                        },
+                        shape = DesignTokens.ButtonShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 28.dp)
+                    ) {
+                        Text(stringResource(R.string.action_allow), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NotificationPassportCard(
+    number: Int,
+    item: ActiveNotificationItem,
+    snoozeDurationText: String,
+    onSnoozeClick: () -> Unit,
+    onRegexClick: () -> Unit
+) {
+    val isSafe = item.group == SuppressionGroup.SYS_SNOOZE
+    val borderAccent = if (isSafe) DesignTokens.StatusSafe else DesignTokens.StatusWarning
+    var showRawKey by remember(item.key) { mutableStateOf(false) }
+    var showForceSnoozeDialog by remember(item.key) { mutableStateOf(false) }
+
+    if (showForceSnoozeDialog) {
+        AlertDialog(
+            onDismissRequest = { showForceSnoozeDialog = false },
+            icon = { Icon(Icons.Default.WarningAmber, contentDescription = null, tint = DesignTokens.StatusWarning) },
+            title = { Text(stringResource(R.string.force_snooze_dialog_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.force_snooze_dialog_body, snoozeDurationText), style = MaterialTheme.typography.bodySmall) },
+            confirmButton = {
+                Button(
+                    onClick = { showForceSnoozeDialog = false; onSnoozeClick() },
+                    colors = ButtonDefaults.buttonColors(containerColor = DesignTokens.StatusWarning, contentColor = Color.Black),
+                    shape = DesignTokens.ButtonShape
+                ) {
+                    Text(stringResource(R.string.action_force_snooze_confirm, snoozeDurationText), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showForceSnoozeDialog = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
+        )
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = DesignTokens.CardShape,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.45f))
+    ) {
+        Column(modifier = Modifier.padding(DesignTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MicroChip(text = "#$number • ID:${item.shortId}", accentColor = DesignTokens.StatusInfo, monospace = true)
+                    item.flagChips.forEach { flag ->
+                        val chipColor = when {
+                            flag.startsWith("ch:") -> MaterialTheme.colorScheme.secondary
+                            flag == "SYS_UI" || flag == "SYS_DND" -> DesignTokens.StatusInfo
+                            flag == "NONE" -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> DesignTokens.StatusSafe
+                        }
+                        MicroChip(text = flag, accentColor = chipColor, monospace = true)
+                    }
+                    if (!isSafe) MicroChip(text = "Snooze ⚠", accentColor = DesignTokens.StatusWarning)
+                }
+                IconButton(onClick = { showRawKey = !showRawKey }, modifier = Modifier.size(26.dp)) {
+                    Icon(if (showRawKey) Icons.Default.KeyOff else Icons.Default.Key, contentDescription = stringResource(R.string.action_show_raw_key), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            AnimatedVisibility(visible = showRawKey) {
+                Surface(shape = DesignTokens.ChipShape, color = MaterialTheme.colorScheme.surface) {
+                    Text("key: ${item.key} | cat: ${item.category}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(item.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+            if (isSafe) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = onSnoozeClick,
+                        shape = DesignTokens.ButtonShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                    ) {
+                        Icon(Icons.Default.Snooze, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.snooze_for_duration, snoozeDurationText),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onRegexClick,
+                        shape = DesignTokens.ButtonShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                    ) {
+                        Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.to_rule_builder),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showForceSnoozeDialog = true },
+                        shape = DesignTokens.ButtonShape,
+                        border = BorderStroke(1.dp, DesignTokens.StatusWarning.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Snooze,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = DesignTokens.StatusWarning
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_force_snooze),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DesignTokens.StatusWarning,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onRegexClick,
+                        shape = DesignTokens.ButtonShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                    ) {
+                        Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.to_rule_builder),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

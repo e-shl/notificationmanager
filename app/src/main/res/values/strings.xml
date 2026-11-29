@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Менеджер уведомлений</string>
+    <string name="daemon_service_label">Менеджер уведомлений (Демон фильтрации)</string>
+
+    <string name="tab_shade">Шторка</string>
+    <string name="tab_snoozed">Скрытые</string>
+    <string name="tab_filters">Фильтры</string>
+
+    <string name="action_refresh">Обновить</string>
+    <string name="action_snooze_registry">Реестр сна</string>
+    <string name="action_allow">Разрешить</string>
+    <string name="action_change">Изменить</string>
+    <string name="action_grant">Выдать</string>
+    <string name="action_clear">Очистить</string>
+    <string name="action_expand">Развернуть</string>
+    <string name="action_collapse">Свернуть</string>
+    <string name="action_show_raw_key">Показать сырой ключ</string>
+
+    <string name="engine_daemon_active_title">Демон активен • Авто-фильтр в реальном времени</string>
+    <string name="engine_daemon_active_sub">Перехват пушей включён (%1$s МБ ОЗУ)</string>
+    <string name="engine_shizuku_title">Режим Shizuku • 0 МБ ОЗУ в фоне</string>
+    <string name="engine_shizuku_sub">Управление шторкой по требованию без фоновой службы</string>
+    <string name="engine_disconnected_title">Движок не подключён</string>
+    <string name="engine_disconnected_sub">Подключите Shizuku или включите фоновый демон</string>
+    <string name="battery_warning_text">Оптимизация батареи включена — OxygenOS может выгружать демон</string>
+
+    <string name="snooze_for_duration">Усыпить на %1$s</string>
+    <string name="to_rule_builder">В конструктор правил</string>
+    <string name="all_apps_label">Все приложения (*)</string>
+
+    <string name="shade_title">Активная шторка</string>
+    <string name="shade_safe_header">ПОСТОЯННЫЕ ПЛАШКИ (%1$d) — усыпление на %2$s</string>
+    <string name="shade_safe_empty">Постоянных фоновых плашек не найдено.</string>
+    <string name="shade_unsafe_header">РАЗОВЫЕ ПУШИ И ЧАТЫ (%1$d) — усыпление заблокировано</string>
+    <string name="shade_unsafe_empty">Разовых пушей и чатов в шторке нет.</string>
+    <string name="snooze_all_app">Усыпить все плашки приложения (%1$d)</string>
+    <string name="create_rule_for_app">Создать правило для %1$s</string>
+
+    <string name="snoozed_title">Скрытые уведомления</string>
+    <string name="third_party_listeners">Сторонние перехватчики шторки (%1$d)</string>
+    <string name="third_party_listeners_empty">Других приложений с доступом к уведомлениям не обнаружено.</string>
+    <string name="snoozed_timeline_header">ТАЙМЛАЙН СИСТЕМНОГО СНА (%1$d)</string>
+    <string name="snoozed_empty">В системном реестре скрытых уведомлений записей нет.</string>
+    <string name="badge_sleeping">СПИТ</string>
+    <string name="wakeup_time">Пробуждение: %1$s</string>
+    <string name="action_wakeup">Разбудить и вернуть в шторку (1 ms)</string>
+
+    <string name="filters_title">Фильтры</string>
+    <string name="daemon_switch_title">Фоновый фильтр уведомлений</string>
+    <string name="daemon_switch_on">Служба включена: авто-фильтр в реальном времени</string>
+    <string name="daemon_switch_off">Служба выключена: работает только Shizuku (0 МБ ОЗУ)</string>
+    <string name="notif_access_granted">✓ Доступ к уведомлениям: выдан</string>
+    <string name="notif_access_denied">✕ Доступ к уведомлениям: не выдан</string>
+
+    <string name="rule_builder_title">Конструктор правил</string>
+    <string name="rule_formula_preview">%1$s</string>
+    <string name="label_package">Пакет приложения (* для всех)</string>
+    <string name="label_package_short">Пакет (* для всех)</string>
+    <string name="label_whitelist">Никогда не трогать (исключения)</string>
+    <string name="label_whitelist_short">Исключения (пропускать)</string>
+    <string name="hint_whitelist">Например: код|подтверждения|списание|баланс</string>
+    <string name="label_blacklist">Условие (заголовок + текст)</string>
+    <string name="hint_blacklist">Например: кэшбэк|акция|спецпредложение|рассрочка</string>
+
+    <string name="sandbox_title">Живая песочница проверки</string>
+    <string name="label_sandbox_text">Тестовый текст уведомления</string>
+    <string name="hint_sandbox_text">Введите фразу для мгновенной проверки формулы</string>
+    <string name="action_add_rule">Добавить правило</string>
+    <string name="action_test_system_push">Проверить через реальный пуш системы</string>
+
+    <string name="active_rules_header">Активные правила (%1$d)</string>
+    <string name="rule_number_chip">Правило #%1$d</string>
+    <string name="action_delete_rule">Удалить правило</string>
+    <string name="action_save_changes">Сохранить изменения</string>
+
+    <string name="audit_log_header">Журнал аудита (%1$d)</string>
+    <string name="audit_log_empty">Журнал действий пуст.</string>
+    <string name="audit_item_hint">Нажмите: выделить Правило #%1$s и добавить «%2$s» в исключения</string>
+
+    <string name="preview_empty">Введите текст уведомления выше для мгновенной проверки</string>
+    <string name="preview_allowed_draft">Защищено исключением из черновика: «%1$s»</string>
+    <string name="preview_deleted_draft">Сработает черновик по совпадению: «%1$s»</string>
+    <string name="preview_allowed_rule">Пропущено Правилом #%1$d (исключение: «%2$s»)</string>
+    <string name="preview_deleted_rule">Сработает Правило #%1$d (совпало: «%2$s»)</string>
+    <string name="preview_no_match">Совпадений не найдено — уведомление останется в шторке</string>
+    <string name="test_notif_title">Тест (%1$s)</string>
+    <string name="test_notif_default_text">Тестовое сообщение</string>
+    <string name="period_years_1">%1$d год</string>
+    <string name="period_years_2_4">%1$d года</string>
+    <string name="period_years_many">%1$d лет</string>
+    <string name="log_snoozed">[%1$s:%2$s] -&gt; УСЫПЛЕНО (Метод: SYS_SNOOZE на %3$s)</string>
+    <string name="log_snoozed_shizuku">[%1$s:%2$s] -&gt; УСЫПЛЕНО (Метод: SYS_SNOOZE на %3$s via Shizuku)</string>
+    <string name="log_woken">[%1$s:%2$s] -&gt; РАЗБУЖЕНО (Метод: snooze 1 ms)</string>
+    <string name="log_woken_shizuku">[%1$s:%2$s] -&gt; РАЗБУЖЕНО (Метод: snooze 1 ms via Shizuku)</string>
+    <string name="action_force_snooze">Усыпить принудительно</string>
+    <string name="force_snooze_dialog_title">Принудительное усыпление</string>
+    <string name="force_snooze_dialog_body">У этого уведомления нет флагов постоянной службы (NO_CLEAR / ONGOING). Если это системная плашка (например, «Не беспокоить»), её можно безопасно скрыть на %1$s.\n\nВнимание: для мессенджеров и банков усыпление скроет только этот пуш, а новые продолжат приходить (для авто-фильтрации лучше использовать «В конструктор правил»).</string>
+    <string name="action_force_snooze_confirm">Всё равно усыпить на %1$s</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="badge_force_sleeping">ПРИНУДИТЕЛЬНО</string>
+    <string name="log_force_snoozed">[%1$s:%2$s] -&gt; УСЫПЛЕНО ПРИНУДИТЕЛЬНО (Метод: FORCE_SNOOZE на %3$s)</string>
+    <string name="log_force_snoozed_shizuku">[%1$s:%2$s] -&gt; УСЫПЛЕНО ПРИНУДИТЕЛЬНО (Метод: FORCE_SNOOZE на %3$s via Shizuku)</string>
+    <string name="shizuku_status_granted">✓ Доступ к Shizuku: выдан</string>
+    <string name="shizuku_status_denied">✕ Доступ к Shizuku: не выдан</string>
+    <string name="perm_notif_active_sub">Фоновый фильтр активен (%1$s МБ ОЗУ)</string>
+    <string name="perm_notif_inactive_sub">Фоновая служба выключена или без прав</string>
+    <string name="perm_shizuku_active_sub">Системный мост подключён (0 МБ ОЗУ)</string>
+    <string name="perm_shizuku_inactive_sub">Нет связи со службой Shizuku</string>
+    <string name="perm_notif_paused_title">⏸ Фоновый фильтр выключен</string>
+    <string name="perm_notif_paused_sub">Права выданы, но перехват пушей приостановлен (0 МБ ОЗУ)</string>
+    <string name="perm_notif_paused_no_access_sub">Права на уведомления не выданы (0 МБ ОЗУ)</string>
+
+    <string name="single_field_toggle">Общее поле (заголовок и текст вместе)</string>
+    <string name="label_title_regex">Regex для заголовка</string>
+    <string name="hint_title_regex">Пусто = любой заголовок</string>
+    <string name="label_text_regex">Regex для текста</string>
+    <string name="hint_text_regex">Пусто = любой текст</string>
+    <string name="combine_and">И (оба поля)</string>
+    <string name="combine_or">ИЛИ (любое поле)</string>
+
+    <string name="rule_action_label">Действие при совпадении</string>
+    <string name="rule_action_dismiss">Фильтровать (убрать из шторки)</string>
+    <string name="rule_action_snooze">Усыпить на %1$s</string>
+    <string name="group_dismiss_header">Фильтр (%1$d)</string>
+    <string name="group_snooze_header">Усыпление (%1$d)</string>
+    <string name="group_empty">В этой группе правил пока нет.</string>
+    <string name="rule_deleted_woken">Правило удалено, пробуждено уведомлений: %1$d</string>
+    <string name="rule_already_exists">Такое правило уже существует</string>
+    <string name="action_delete_rule_and_wake">Удалить правило #%1$d и разбудить</string>
+
+    <string name="backup_menu_desc">Меню резервного копирования</string>
+    <string name="backup_export_file">Экспорт в файл (JSON)</string>
+    <string name="backup_import_file">Импорт из файла (JSON)</string>
+    <string name="backup_copy_clipboard">Копировать JSON в буфер</string>
+    <string name="backup_paste_clipboard">Вставить JSON из буфера</string>
+    <string name="backup_exported_ok">Бэкап успешно сохранён</string>
+    <string name="backup_copied_ok">JSON скопирован в буфер обмена</string>
+    <string name="backup_import_result">Импортировано правил: %1$d (дубликатов: %2$d)</string>
+    <string name="backup_invalid_json">Неверный формат JSON</string>
+
+    <string name="snooze_restore_missing_title">Нет правила авто-усыпления</string>
+    <string name="snooze_restore_missing_body">Для «%1$s» (%2$s) из бэкапа не найдено правило усыпления. Создать правило по его сигнатуре или пропустить?</string>
+    <string name="action_create_rule_sig">Создать правило</string>
+    <string name="action_skip">Пропустить</string>
+    <string name="snooze_restore_done">Восстановление завершено (создано правил: %1$d)</string>
+
+    <string name="log_manual_snoozed">[%1$s:%2$s] -&gt; УСЫПЛЕНО ВРУЧНУЮ (Шторка, на %3$s)</string>
+    <string name="log_manual_force_snoozed">[%1$s:%2$s] -&gt; УСЫПЛЕНО ПРИНУДИТЕЛЬНО (Шторка, на %3$s)</string>
+</resources>
