@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.KeyOff
@@ -50,12 +53,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,9 +77,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.notificationmanager.app.R
+import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.model.ActiveNotificationItem
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.notificationmanager.app.model.EngineStatus
 import com.notificationmanager.app.model.SuppressionGroup
+import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -162,10 +173,21 @@ fun MicroChip(
 @Composable
 fun EngineStatusHeader(
     status: EngineStatus,
+    engine: NotificationEngine? = null,
+    repository: AppRepository? = null,
     onOpenSettingsTab: (() -> Unit)? = null,
     onOpenShadeTab: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val effectiveRepo = remember(repository) { repository ?: AppRepository.getInstance(context) }
+    val effectiveEngine = remember(engine, effectiveRepo) { engine ?: NotificationEngine(context, effectiveRepo) }
+    val isExpanded by effectiveRepo.permissionsSpoilerExpandedFlow.collectAsState()
+    var isSwitchBusy by remember { mutableStateOf(false) }
+    var localDaemonEnabled by remember(status.isDaemonEnabled) { mutableStateOf(status.isDaemonEnabled) }
+    val effectiveStatus = remember(status, localDaemonEnabled) {
+        status.copy(isDaemonEnabled = localDaemonEnabled)
+    }
     val daemonRamText = remember(status.isDaemonActive) {
         if (!status.isDaemonActive) "~12"
         else {
@@ -179,13 +201,125 @@ fun EngineStatusHeader(
         }
     }
     val notifAccent = when {
-        !status.isDaemonEnabled -> DesignTokens.StatusWarning
-        !status.isNotifAccessGranted -> DesignTokens.StatusDanger
+        !effectiveStatus.isDaemonEnabled -> DesignTokens.StatusWarning
+        !effectiveStatus.isNotifAccessGranted -> DesignTokens.StatusDanger
         else -> DesignTokens.StatusSafe
     }
-    val shizukuAccent = if (status.isShizukuReady) DesignTokens.StatusInfo else DesignTokens.StatusDanger
+    val shizukuAccent = if (effectiveStatus.isShizukuReady) DesignTokens.StatusInfo else DesignTokens.StatusDanger
+    val hasCriticalMissing = !effectiveStatus.isNotifAccessGranted || !effectiveStatus.isShizukuReady
+    val hasWarningMissing = !effectiveStatus.isDaemonEnabled || !effectiveStatus.isBatteryUnrestricted
+    val spoilerAccent = when {
+        hasCriticalMissing -> DesignTokens.StatusDanger
+        hasWarningMissing -> DesignTokens.StatusWarning
+        else -> DesignTokens.StatusSafe
+    }
+    val spoilerTitleRes = when {
+        hasCriticalMissing -> R.string.perm_spoiler_error
+        hasWarningMissing -> R.string.perm_spoiler_warn
+        else -> R.string.perm_spoiler_ok
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = DesignTokens.CardShape,
+        color = spoilerAccent.copy(alpha = if (hasCriticalMissing || hasWarningMissing) 0.14f else 0.08f),
+        border = BorderStroke(
+            width = if (hasCriticalMissing || hasWarningMissing) 1.5.dp else 1.dp,
+            color = spoilerAccent.copy(alpha = if (hasCriticalMissing || hasWarningMissing) 0.7f else 0.4f)
+        )
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { effectiveRepo.setPermissionsSpoilerExpanded(!isExpanded) }
+                    .padding(horizontal = DesignTokens.CardPadding, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = when {
+                        hasCriticalMissing -> Icons.Default.ErrorOutline
+                        hasWarningMissing -> Icons.Default.WarningAmber
+                        else -> Icons.Default.VerifiedUser
+                    },
+                    contentDescription = null,
+                    tint = spoilerAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(spoilerTitleRes),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = spoilerAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = stringResource(if (isExpanded) R.string.action_collapse else R.string.action_expand),
+                    tint = spoilerAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = DesignTokens.CardPadding,
+                            end = DesignTokens.CardPadding,
+                            bottom = DesignTokens.CardPadding
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = DesignTokens.CardShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = DesignTokens.CardPadding, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.daemon_switch_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (effectiveStatus.isDaemonEnabled)
+                            stringResource(R.string.daemon_switch_on)
+                        else
+                            stringResource(R.string.daemon_switch_off),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = localDaemonEnabled,
+                    enabled = !isSwitchBusy,
+                    onCheckedChange = { checked ->
+                        isSwitchBusy = true
+                        localDaemonEnabled = checked
+                        effectiveEngine.setDaemonComponentEnabled(checked)
+                        effectiveEngine.notifyPermissionChanged()
+                        scope.launch {
+                            delay(300)
+                            effectiveEngine.notifyPermissionChanged()
+                            delay(700)
+                            effectiveEngine.notifyPermissionChanged()
+                            isSwitchBusy = false
+                        }
+                    }
+                )
+            }
+        }
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -201,8 +335,8 @@ fun EngineStatusHeader(
             ) {
                 Icon(
                     imageVector = when {
-                        !status.isDaemonEnabled -> Icons.Default.NotificationsPaused
-                        !status.isNotifAccessGranted -> Icons.Default.NotificationsOff
+                        !effectiveStatus.isDaemonEnabled -> Icons.Default.NotificationsPaused
+                        !effectiveStatus.isNotifAccessGranted -> Icons.Default.NotificationsOff
                         else -> Icons.Default.NotificationsActive
                     },
                     contentDescription = null,
@@ -212,8 +346,8 @@ fun EngineStatusHeader(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {
-                            !status.isDaemonEnabled -> stringResource(R.string.perm_notif_paused_title)
-                            !status.isNotifAccessGranted -> stringResource(R.string.notif_access_denied)
+                            !effectiveStatus.isDaemonEnabled -> stringResource(R.string.perm_notif_paused_title)
+                            !effectiveStatus.isNotifAccessGranted -> stringResource(R.string.notif_access_denied)
                             else -> stringResource(R.string.notif_access_granted)
                         },
                         style = MaterialTheme.typography.labelLarge,
@@ -222,14 +356,32 @@ fun EngineStatusHeader(
                     )
                     Text(
                         text = when {
-                            !status.isDaemonEnabled && status.isNotifAccessGranted -> stringResource(R.string.perm_notif_paused_sub)
-                            !status.isDaemonEnabled -> stringResource(R.string.perm_notif_paused_no_access_sub)
-                            !status.isNotifAccessGranted -> stringResource(R.string.perm_notif_inactive_sub)
+                            !effectiveStatus.isDaemonEnabled && effectiveStatus.isNotifAccessGranted -> stringResource(R.string.perm_notif_paused_sub)
+                            !effectiveStatus.isDaemonEnabled -> stringResource(R.string.perm_notif_paused_no_access_sub)
+                            !effectiveStatus.isNotifAccessGranted -> stringResource(R.string.perm_notif_inactive_sub)
                             else -> stringResource(R.string.perm_notif_active_sub, daemonRamText)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (effectiveStatus.isDaemonEnabled) {
+                    FilledTonalButton(
+                        onClick = {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                        shape = DesignTokens.ButtonShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 30.dp)
+                    ) {
+                        Text(
+                            text = if (effectiveStatus.isNotifAccessGranted)
+                                stringResource(R.string.action_change)
+                            else
+                                stringResource(R.string.action_grant),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
         }
@@ -248,28 +400,59 @@ fun EngineStatusHeader(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = if (status.isShizukuReady) Icons.Default.VerifiedUser else Icons.Default.ErrorOutline,
+                    imageVector = if (effectiveStatus.isShizukuReady) Icons.Default.VerifiedUser else Icons.Default.ErrorOutline,
                     contentDescription = null,
                     tint = shizukuAccent,
                     modifier = Modifier.size(20.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (status.isShizukuReady) stringResource(R.string.shizuku_status_granted) else stringResource(R.string.shizuku_status_denied),
+                        text = if (effectiveStatus.isShizukuReady) stringResource(R.string.shizuku_status_granted) else stringResource(R.string.shizuku_status_denied),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = shizukuAccent
                     )
                     Text(
-                        text = if (status.isShizukuReady) stringResource(R.string.perm_shizuku_active_sub) else stringResource(R.string.perm_shizuku_inactive_sub),
+                        text = if (effectiveStatus.isShizukuReady) stringResource(R.string.perm_shizuku_active_sub) else stringResource(R.string.perm_shizuku_inactive_sub),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FilledTonalButton(
+                    onClick = {
+                        if (effectiveStatus.isShizukuReady) {
+                            val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                            if (launch != null) context.startActivity(launch)
+                        } else {
+                            val ping = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+                            if (ping) {
+                                runCatching { Shizuku.requestPermission(1001) }.onFailure {
+                                    Toast.makeText(context, context.getString(R.string.shizuku_not_running_toast), Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                Toast.makeText(context, context.getString(R.string.shizuku_not_running_toast), Toast.LENGTH_SHORT).show()
+                                val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                                if (launch != null) {
+                                    context.startActivity(launch)
+                                } else {
+                                    Toast.makeText(context, context.getString(R.string.shizuku_not_installed_toast), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    },
+                    shape = DesignTokens.ButtonShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 30.dp)
+                ) {
+                    Text(
+                        text = if (effectiveStatus.isShizukuReady) stringResource(R.string.action_change) else stringResource(R.string.action_grant),
+                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }
         }
 
-        if (status.isDaemonEnabled && !status.isBatteryUnrestricted) {
+        if (effectiveStatus.isDaemonEnabled && !effectiveStatus.isBatteryUnrestricted) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = DesignTokens.CardShape,
@@ -314,8 +497,11 @@ fun EngineStatusHeader(
                     }
                 }
             }
+                }
+            }
         }
     }
+}
 }
 
 @OptIn(ExperimentalLayoutApi::class)

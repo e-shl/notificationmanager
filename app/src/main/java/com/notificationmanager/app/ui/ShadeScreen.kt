@@ -171,11 +171,7 @@ fun ShadeScreen(
         }
 
         item {
-            EngineStatusHeader(status = engineStatus, onOpenSettingsTab = onOpenSettingsTab)
-        }
-
-        item {
-            ShizukuStatusCard(isShizukuReady = engineStatus.isShizukuReady)
+            EngineStatusHeader(status = engineStatus, engine = engine, repository = repository, onOpenSettingsTab = onOpenSettingsTab)
         }
 
         item {

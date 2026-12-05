@@ -43,8 +43,11 @@
     <string name="snoozed_title">Snoozed Notifications</string>
     <string name="third_party_listeners">Third-party Shade Listeners (%1$d)</string>
     <string name="third_party_listeners_empty">No other apps with notification access detected.</string>
-    <string name="toggle_system_listeners">System (%1$d)</string>
+    <string name="listeners_spoiler_toggle">System &amp; trusted (%1$d)</string>
+    <string name="trusted_listeners_sub">Trusted by you (%1$d):</string>
     <string name="system_listeners_sub">System services (%1$d):</string>
+    <string name="action_trust_listener">Trust listener</string>
+    <string name="action_untrust_listener">Move back to warnings</string>
     <string name="snoozed_timeline_header">SYSTEM SNOOZE TIMELINE (%1$d)</string>
     <string name="snoozed_empty">No records in system snoozed registry.</string>
     <string name="badge_sleeping">SNOOZED</string>
@@ -64,9 +67,14 @@
     <string name="perm_notif_inactive_sub">Background service disabled or no access</string>
     <string name="perm_shizuku_active_sub">System bridge connected (0 MB RAM)</string>
     <string name="perm_shizuku_inactive_sub">No connection to Shizuku service</string>
+    <string name="shizuku_not_running_toast">Shizuku service is not running — start it and try again</string>
+    <string name="shizuku_not_installed_toast">Shizuku app is not installed</string>
     <string name="perm_notif_paused_title">⏸ Background filter disabled</string>
     <string name="perm_notif_paused_sub">Access granted, but push interception is paused (0 MB RAM)</string>
     <string name="perm_notif_paused_no_access_sub">Notification access not granted (0 MB RAM)</string>
+    <string name="perm_spoiler_ok">Settings &amp; permissions: all active</string>
+    <string name="perm_spoiler_warn">Settings &amp; permissions: attention needed</string>
+    <string name="perm_spoiler_error">Settings &amp; permissions: access missing</string>
 
     <string name="rule_builder_title">Rule Builder</string>
     <string name="rule_formula_preview">%1$s</string>

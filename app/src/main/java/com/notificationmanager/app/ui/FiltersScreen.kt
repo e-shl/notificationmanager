@@ -1,10 +1,8 @@
 package com.notificationmanager.app.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -273,92 +273,7 @@ fun FiltersScreen(
         }
 
         item {
-            EngineStatusHeader(status = engineStatus, onOpenShadeTab = onOpenShadeTab)
-        }
-
-        item {
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = DesignTokens.CardShape
-            ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.daemon_switch_title), fontWeight = FontWeight.Bold)
-                            Text(
-                                text = if (engineStatus.isDaemonEnabled)
-                                    stringResource(R.string.daemon_switch_on)
-                                else
-                                    stringResource(R.string.daemon_switch_off),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        var isSwitchBusy by remember { mutableStateOf(false) }
-                        Switch(
-                            checked = engineStatus.isDaemonEnabled,
-                            enabled = !isSwitchBusy,
-                            onCheckedChange = { checked ->
-                                isSwitchBusy = true
-                                engine.setDaemonComponentEnabled(checked)
-                                engineStatus = engine.getEngineStatus().copy(isDaemonEnabled = checked)
-                                engine.notifyPermissionChanged()
-                                testScope.launch {
-                                    delay(300)
-                                    engineStatus = engine.getEngineStatus()
-                                    engine.notifyPermissionChanged()
-                                    delay(700)
-                                    engineStatus = engine.getEngineStatus()
-                                    engine.notifyPermissionChanged()
-                                    isSwitchBusy = false
-                                }
-                            }
-                        )
-                    }
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (engineStatus.isNotifAccessGranted)
-                                stringResource(R.string.notif_access_granted)
-                            else
-                                stringResource(R.string.notif_access_denied),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (engineStatus.isNotifAccessGranted) DesignTokens.StatusSafe else DesignTokens.StatusDanger,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (engineStatus.isDaemonEnabled) {
-                            Spacer(Modifier.width(8.dp))
-                            FilledTonalButton(
-                                onClick = {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                },
-                                shape = DesignTokens.ButtonShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 30.dp)
-                            ) {
-                                Text(
-                                    text = if (engineStatus.isNotifAccessGranted)
-                                        stringResource(R.string.action_change)
-                                    else
-                                        stringResource(R.string.action_grant),
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            EngineStatusHeader(status = engineStatus, engine = engine, repository = repository, onOpenShadeTab = onOpenShadeTab)
         }
         item {
             ElevatedCard(
@@ -634,6 +549,12 @@ fun FiltersScreen(
                     appMeta = engine.getAppMeta(rule.packageName),
                     snoozeDurationText = snoozePeriodText,
                     isHighlighted = highlightedRuleId == rule.id,
+                    onToggleEnabled = { enabled ->
+                        repository.addOrUpdateRule(rule.copy(enabled = enabled))
+                        if (enabled) {
+                            DaemonNotificationListener.instance?.sweepActiveNotifications()
+                        }
+                    },
                     onSave = { updated ->
                         repository.addOrUpdateRule(updated)
                         DaemonNotificationListener.instance?.sweepActiveNotifications()
@@ -675,6 +596,16 @@ fun FiltersScreen(
                     appMeta = engine.getAppMeta(rule.packageName),
                     snoozeDurationText = snoozePeriodText,
                     isHighlighted = highlightedRuleId == rule.id,
+                    onToggleEnabled = { enabled ->
+                        testScope.launch {
+                            repository.addOrUpdateRule(rule.copy(enabled = enabled))
+                            if (!enabled) {
+                                engine.wakeSnoozedMatchingRule(rule)
+                            } else {
+                                DaemonNotificationListener.instance?.sweepActiveNotifications()
+                            }
+                        }
+                    },
                     onSave = { updated ->
                         testScope.launch {
                             repository.addOrUpdateRule(updated)
@@ -709,6 +640,7 @@ private fun EditableRuleCard(
     appMeta: AppMeta,
     snoozeDurationText: String,
     isHighlighted: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
     onSave: (RegexRule) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -733,10 +665,18 @@ private fun EditableRuleCard(
     val canSave = if (editSingle) editBlack.isNotBlank()
     else (editTitle.isNotBlank() || editText.isNotBlank())
 
-    val groupAccent = if (rule.action == RuleAction.DISMISS) DesignTokens.StatusWarning else DesignTokens.StatusSleep
+    val groupAccent = if (!rule.enabled) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else if (rule.action == RuleAction.DISMISS) {
+        DesignTokens.StatusWarning
+    } else {
+        DesignTokens.StatusSleep
+    }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (rule.enabled) 1f else 0.62f),
         shape = DesignTokens.CardShape,
         color = if (isHighlighted)
             DesignTokens.StatusInfo.copy(alpha = 0.14f)
@@ -771,16 +711,28 @@ private fun EditableRuleCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(28.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = stringResource(R.string.action_delete_rule),
-                        modifier = Modifier.size(18.dp),
-                        tint = DesignTokens.StatusDanger
+                    Switch(
+                        checked = rule.enabled,
+                        onCheckedChange = onToggleEnabled,
+                        modifier = Modifier
+                            .scale(0.75f)
+                            .height(26.dp)
                     )
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.action_delete_rule),
+                            modifier = Modifier.size(18.dp),
+                            tint = DesignTokens.StatusDanger
+                        )
+                    }
                 }
             }
 

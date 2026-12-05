@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,16 +20,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AlarmOff
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -83,7 +89,6 @@ fun SnoozeRegistryScreen(
     val scope = rememberCoroutineScope()
     var snoozedList by remember { mutableStateOf<List<SnoozedNotificationItem>>(emptyList()) }
     var allListeners by remember { mutableStateOf<List<NotificationListenerEntry>>(emptyList()) }
-    var showSystemListeners by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var engineStatus by remember { mutableStateOf(engine.getEngineStatus()) }
 
@@ -91,6 +96,7 @@ fun SnoozeRegistryScreen(
     var createdRulesCount by remember { mutableIntStateOf(0) }
 
     val rules by repository.rulesFlow.collectAsState()
+    val trustedPackages by repository.trustedListenersFlow.collectAsState()
     val snoozeRules = remember(rules) { rules.filter { it.action == RuleAction.SNOOZE_100Y && it.enabled } }
     val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
 
@@ -297,11 +303,7 @@ fun SnoozeRegistryScreen(
         }
 
         item {
-            EngineStatusHeader(status = engineStatus, onOpenSettingsTab = onOpenSettingsTab, onOpenShadeTab = onOpenShadeTab)
-        }
-
-        item {
-            ShizukuStatusCard(isShizukuReady = engineStatus.isShizukuReady)
+            EngineStatusHeader(status = engineStatus, engine = engine, repository = repository, onOpenSettingsTab = onOpenSettingsTab, onOpenShadeTab = onOpenShadeTab)
         }
 
         if (isLoading) {
@@ -311,80 +313,11 @@ fun SnoozeRegistryScreen(
         }
 
         item {
-            val userListeners = remember(allListeners) { allListeners.filter { !it.isSystem } }
-            val systemListeners = remember(allListeners) { allListeners.filter { it.isSystem } }
-            val listenerAccent = if (userListeners.isEmpty()) DesignTokens.StatusSafe else DesignTokens.StatusWarning
-            val systemColor = MaterialTheme.colorScheme.tertiary
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = DesignTokens.CardShape,
-                color = listenerAccent.copy(alpha = 0.10f),
-                border = BorderStroke(1.dp, listenerAccent.copy(alpha = 0.4f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.Radar, contentDescription = null, tint = listenerAccent, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = stringResource(R.string.third_party_listeners, userListeners.size),
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (systemListeners.isNotEmpty()) {
-                            FilterChip(
-                                selected = showSystemListeners,
-                                onClick = { showSystemListeners = !showSystemListeners },
-                                label = {
-                                    Text(
-                                        text = stringResource(R.string.toggle_system_listeners, systemListeners.size),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    if (userListeners.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.third_party_listeners_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        userListeners.forEach { listener ->
-                            Text(
-                                text = "• ${listener.formatDisplay()}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = DesignTokens.StatusWarning
-                            )
-                        }
-                    }
-                    if (showSystemListeners && systemListeners.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.system_listeners_sub, systemListeners.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = systemColor,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        systemListeners.forEach { listener ->
-                            Text(
-                                text = "• ${listener.formatDisplay()}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = systemColor
-                            )
-                        }
-                    }
-                }
-            }
+            ListenersSpoilerCard(
+                allListeners = allListeners,
+                trustedPackages = trustedPackages,
+                onSetTrusted = { pkg, trusted -> repository.setListenerTrusted(pkg, trusted) }
+            )
         }
 
         item {
@@ -542,3 +475,77 @@ fun SnoozeRegistryScreen(
     }
 }
 
+@Composable
+private fun ListenersSpoilerCard(
+    allListeners: List<NotificationListenerEntry>,
+    trustedPackages: Set<String>,
+    onSetTrusted: (String, Boolean) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val untrusted = remember(allListeners, trustedPackages) { allListeners.filter { !it.isSystem && it.packageName !in trustedPackages } }
+    val trusted = remember(allListeners, trustedPackages) { allListeners.filter { !it.isSystem && it.packageName in trustedPackages } }
+    val system = remember(allListeners) { allListeners.filter { it.isSystem } }
+    val spoilerCount = trusted.size + system.size
+    val accent = if (untrusted.isEmpty()) DesignTokens.StatusSafe else DesignTokens.StatusWarning
+    val sysColor = MaterialTheme.colorScheme.tertiary
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = DesignTokens.CardShape,
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+    ) {
+        Column(modifier = Modifier.padding(DesignTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Radar, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.third_party_listeners, untrusted.size), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            }
+            if (untrusted.isEmpty()) {
+                Text(stringResource(R.string.third_party_listeners_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                untrusted.forEach { item ->
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("• ${item.formatDisplay()}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = DesignTokens.StatusWarning, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onSetTrusted(item.packageName, true) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.VerifiedUser, contentDescription = stringResource(R.string.action_trust_listener), tint = DesignTokens.StatusSafe, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+            if (spoilerCount > 0) {
+                HorizontalDivider(color = accent.copy(alpha = 0.25f))
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(stringResource(R.string.listeners_spoiler_toggle, spoilerCount), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
+                if (expanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (trusted.isNotEmpty()) {
+                            Text(stringResource(R.string.trusted_listeners_sub, trusted.size), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DesignTokens.StatusSafe)
+                            trusted.forEach { item ->
+                                val line = remember(item) { "• ${item.formatDisplay()}" }
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = DesignTokens.StatusSafe, modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { onSetTrusted(item.packageName, false) }, modifier = Modifier.size(26.dp)) {
+                                        Icon(Icons.Default.RemoveCircleOutline, contentDescription = stringResource(R.string.action_untrust_listener), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                        if (system.isNotEmpty()) {
+                            Text(stringResource(R.string.system_listeners_sub, system.size), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = sysColor, modifier = Modifier.padding(top = if (trusted.isNotEmpty()) 4.dp else 0.dp))
+                            system.forEach { item ->
+                                val line = remember(item) { "• ${item.formatDisplay()}" }
+                                Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = sysColor)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

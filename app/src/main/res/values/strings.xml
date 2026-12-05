@@ -43,8 +43,11 @@
     <string name="snoozed_title">Спящие уведомления</string>
     <string name="third_party_listeners">Сторонние перехватчики шторки (%1$d)</string>
     <string name="third_party_listeners_empty">Других приложений с доступом к уведомлениям не обнаружено.</string>
-    <string name="toggle_system_listeners">Системные (%1$d)</string>
+    <string name="listeners_spoiler_toggle">Системные и одобренные (%1$d)</string>
+    <string name="trusted_listeners_sub">Одобренные вами (%1$d):</string>
     <string name="system_listeners_sub">Системные службы (%1$d):</string>
+    <string name="action_trust_listener">Одобрить перехватчик</string>
+    <string name="action_untrust_listener">Вернуть в предупреждения</string>
     <string name="snoozed_timeline_header">ТАЙМЛАЙН СИСТЕМНОГО СНА (%1$d)</string>
     <string name="snoozed_empty">В системном реестре спящих уведомлений записей нет.</string>
     <string name="badge_sleeping">СПИТ</string>
@@ -64,9 +67,14 @@
     <string name="perm_notif_inactive_sub">Фоновая служба выключена или без прав</string>
     <string name="perm_shizuku_active_sub">Системный мост подключён (0 МБ ОЗУ)</string>
     <string name="perm_shizuku_inactive_sub">Нет связи со службой Shizuku</string>
+    <string name="shizuku_not_running_toast">Служба Shizuku не запущена — запустите её и повторите запрос</string>
+    <string name="shizuku_not_installed_toast">Приложение Shizuku не установлено</string>
     <string name="perm_notif_paused_title">⏸ Фоновый фильтр выключен</string>
     <string name="perm_notif_paused_sub">Права выданы, но перехват пушей приостановлен (0 МБ ОЗУ)</string>
     <string name="perm_notif_paused_no_access_sub">Права на уведомления не выданы (0 МБ ОЗУ)</string>
+    <string name="perm_spoiler_ok">Настройки и разрешения: всё активно</string>
+    <string name="perm_spoiler_warn">Настройки и разрешения: есть ограничения</string>
+    <string name="perm_spoiler_error">Настройки и разрешения: требуется доступ</string>
 
     <string name="rule_builder_title">Конструктор правил</string>
     <string name="rule_formula_preview">%1$s</string>

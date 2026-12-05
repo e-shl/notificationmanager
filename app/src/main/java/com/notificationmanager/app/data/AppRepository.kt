@@ -31,11 +31,19 @@ class AppRepository(context: Context) {
     private val _historyFlow = MutableStateFlow(getHistory())
     val historyFlow: StateFlow<List<NotificationHistoryEntry>> = _historyFlow.asStateFlow()
 
+    private val _trustedListenersFlow = MutableStateFlow(getTrustedListeners())
+    val trustedListenersFlow: StateFlow<Set<String>> = _trustedListenersFlow.asStateFlow()
+
+    private val _permissionsSpoilerExpandedFlow = MutableStateFlow(isPermissionsSpoilerExpanded())
+    val permissionsSpoilerExpandedFlow: StateFlow<Boolean> = _permissionsSpoilerExpandedFlow.asStateFlow()
+
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             KEY_RULES -> _rulesFlow.value = getRules()
             KEY_AUDIT -> _auditLogsFlow.value = getAuditLogs()
             KEY_HISTORY -> _historyFlow.value = getHistory()
+            KEY_TRUSTED_LISTENERS -> _trustedListenersFlow.value = getTrustedListeners()
+            KEY_PERM_SPOILER -> _permissionsSpoilerExpandedFlow.value = isPermissionsSpoilerExpanded()
         }
     }
 
@@ -308,6 +316,24 @@ class AppRepository(context: Context) {
         prefs.edit().putBoolean(KEY_DAEMON_ENABLED, enabled).apply()
     }
 
+    fun getTrustedListeners(): Set<String> = synchronized(lock) {
+        prefs.getStringSet(KEY_TRUSTED_LISTENERS, emptySet()).orEmpty().toSet()
+    }
+
+    fun setListenerTrusted(packageName: String, trusted: Boolean) = synchronized(lock) {
+        val updated = getTrustedListeners().toMutableSet()
+        if (trusted) updated.add(packageName) else updated.remove(packageName)
+        prefs.edit().putStringSet(KEY_TRUSTED_LISTENERS, updated).apply()
+        _trustedListenersFlow.value = updated
+    }
+
+    fun isPermissionsSpoilerExpanded(): Boolean = prefs.getBoolean(KEY_PERM_SPOILER, true)
+
+    fun setPermissionsSpoilerExpanded(expanded: Boolean) {
+        prefs.edit().putBoolean(KEY_PERM_SPOILER, expanded).apply()
+        _permissionsSpoilerExpandedFlow.value = expanded
+    }
+
     companion object {
         @Volatile
         private var instance: AppRepository? = null
@@ -322,6 +348,8 @@ class AppRepository(context: Context) {
         private const val KEY_HISTORY = "notification_history"
         private const val KEY_FORCED_SNOOZE = "forced_snooze_keys"
         private const val KEY_DAEMON_ENABLED = "daemon_user_enabled"
+        private const val KEY_TRUSTED_LISTENERS = "trusted_listeners"
+        private const val KEY_PERM_SPOILER = "permissions_spoiler_expanded"
         private const val MAX_AUDIT_ENTRIES = 200
         private const val MAX_HISTORY_ENTRIES = 300
     }

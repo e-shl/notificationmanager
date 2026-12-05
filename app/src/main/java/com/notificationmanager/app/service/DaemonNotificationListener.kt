@@ -12,6 +12,8 @@ import com.notificationmanager.app.engine.RuleEvaluator
 import com.notificationmanager.app.model.NotificationClassifier
 import com.notificationmanager.app.model.NotificationHistoryEntry
 import com.notificationmanager.app.model.RuleAction
+import android.os.Handler
+import android.os.Looper
 import java.util.concurrent.ConcurrentHashMap
 
 class DaemonNotificationListener : NotificationListenerService() {
@@ -25,6 +27,8 @@ class DaemonNotificationListener : NotificationListenerService() {
     private lateinit var repository: AppRepository
     private lateinit var appMetaCache: AppMetaCache
     private val recentProcessedEvents = ConcurrentHashMap<String, Long>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val delayedSweepRunnable = Runnable { sweepActiveNotifications() }
 
     override fun onCreate() {
         super.onCreate()
@@ -37,9 +41,13 @@ class DaemonNotificationListener : NotificationListenerService() {
         instance = this
         onConnectionChanged?.invoke()
         sweepActiveNotifications()
+        mainHandler.removeCallbacks(delayedSweepRunnable)
+        mainHandler.postDelayed(delayedSweepRunnable, 3000L)
+        mainHandler.postDelayed(delayedSweepRunnable, 8000L)
     }
 
     override fun onListenerDisconnected() {
+        mainHandler.removeCallbacks(delayedSweepRunnable)
         if (instance === this) instance = null
         onConnectionChanged?.invoke()
         super.onListenerDisconnected()
