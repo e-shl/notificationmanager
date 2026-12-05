@@ -35,12 +35,14 @@ class BackupManager(private val repository: AppRepository) {
             val snap = activeByKey[item.key]
             val hist = historyByKey[item.key]
             val title = snap?.title?.takeIf { !it.startsWith("(") }
-                ?: hist?.title.orEmpty()
+                ?: item.title.ifBlank { hist?.title.orEmpty() }
             val text = snap?.text?.takeIf { !it.startsWith("(") }
-                ?: hist?.text.orEmpty()
+                ?: item.text.ifBlank { hist?.text.orEmpty() }
+            val channelId = snap?.channelId?.ifBlank { null }
+                ?: item.channelId.ifBlank { hist?.channelId.orEmpty() }
             val matchedRule = snoozeRules.firstOrNull { rule ->
                 (rule.packageName == "*" || rule.packageName == item.packageName) &&
-                    rule.findBlockedMatch(title, text) != null
+                    rule.findBlockedMatch(title, text, channelId) != null
             } ?: snoozeRules.firstOrNull { it.packageName == item.packageName }
 
             snoozedArray.put(
@@ -49,6 +51,7 @@ class BackupManager(private val repository: AppRepository) {
                     put("packageName", item.packageName)
                     put("title", title)
                     put("text", text)
+                    put("channelId", channelId)
                     put("linkedRuleId", matchedRule?.id ?: "")
                 }
             )
@@ -108,6 +111,7 @@ class BackupManager(private val repository: AppRepository) {
                         packageName = obj.getString("packageName"),
                         title = obj.optString("title", ""),
                         text = obj.optString("text", ""),
+                        channelId = obj.optString("channelId", ""),
                         linkedRuleId = obj.optString("linkedRuleId", "").ifBlank { null }
                     )
                 )
@@ -135,18 +139,20 @@ class BackupManager(private val repository: AppRepository) {
     fun createRuleFromSnoozedEntry(entry: SnoozedBackupEntry): RegexRule {
         val escTitle = escapeRegex(entry.title.take(80))
         val escText = escapeRegex(entry.text.take(80))
+        val escChannel = escapeRegex(entry.channelId.take(80))
         val useSingle = escTitle.isBlank() && escText.isBlank()
         val rule = RegexRule(
             id = UUID.randomUUID().toString(),
             packageName = entry.packageName.ifBlank { "*" },
             whiteListRegex = "",
-            blackListRegex = if (useSingle) ".*" else "",
+            blackListRegex = if (useSingle && escChannel.isBlank()) ".*" else "",
             enabled = true,
             action = RuleAction.SNOOZE_100Y,
             useSingleField = useSingle,
             titleRegex = escTitle,
             textRegex = escText,
-            combineMode = CombineMode.AND
+            combineMode = CombineMode.AND,
+            channelIdRegex = escChannel
         )
         repository.addOrUpdateRule(rule)
         return rule
@@ -166,7 +172,9 @@ class BackupManager(private val repository: AppRepository) {
             a.blackListRegex == b.blackListRegex &&
             a.titleRegex == b.titleRegex &&
             a.textRegex == b.textRegex &&
-            a.combineMode == b.combineMode
+            a.combineMode == b.combineMode &&
+            a.channelIdRegex == b.channelIdRegex &&
+            a.keyRegex == b.keyRegex
 
     private fun ruleToJson(rule: RegexRule): JSONObject = JSONObject().apply {
         put("id", rule.id)
@@ -179,6 +187,8 @@ class BackupManager(private val repository: AppRepository) {
         put("titleRegex", rule.titleRegex)
         put("textRegex", rule.textRegex)
         put("combineMode", rule.combineMode.name)
+        put("channelIdRegex", rule.channelIdRegex)
+        put("keyRegex", rule.keyRegex)
     }
 
     private fun jsonToRule(obj: JSONObject): RegexRule {
@@ -198,7 +208,9 @@ class BackupManager(private val repository: AppRepository) {
             useSingleField = obj.optBoolean("useSingleField", true),
             titleRegex = obj.optString("titleRegex", ""),
             textRegex = obj.optString("textRegex", ""),
-            combineMode = combineMode
+            combineMode = combineMode,
+            channelIdRegex = obj.optString("channelIdRegex", ""),
+            keyRegex = obj.optString("keyRegex", "")
         )
     }
 }

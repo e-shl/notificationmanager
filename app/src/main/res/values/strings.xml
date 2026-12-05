@@ -139,6 +139,21 @@
     <string name="hint_text_regex">Пусто = любой текст</string>
     <string name="combine_and">И (оба поля)</string>
     <string name="combine_or">ИЛИ (любое поле)</string>
+    <string name="combine_switch_title">Совпадение обоих полей (И)</string>
+    <string name="preset_criteria_header">Заготовки критериев из слепка:</string>
+    <string name="preset_pkg">Пакет: %1$s</string>
+    <string name="preset_channel">Канал: %1$s</string>
+    <string name="preset_key">Ключ: %1$s</string>
+    <string name="preset_title">Заголовок</string>
+    <string name="preset_text">Текст</string>
+    <string name="channel_filter_chip">Канал: %1$s</string>
+    <string name="key_filter_chip">Ключ: %1$s</string>
+    <string name="qkey_or">| • ИЛИ</string>
+    <string name="qkey_number">\\d+ • Число</string>
+    <string name="qkey_decimal">\\d+([.,]\\d+)? • Дробь</string>
+    <string name="qkey_any_text">.* • Любой текст</string>
+    <string name="qkey_space">\\s+ • Пробел</string>
+    <string name="qkey_group">() • Группа</string>
 
     <string name="rule_action_label">Действие при совпадении</string>
     <string name="rule_action_dismiss">Фильтровать (убрать из шторки)</string>
@@ -165,4 +180,7 @@
     <string name="action_create_rule_sig">Создать правило</string>
     <string name="action_skip">Пропустить</string>
     <string name="snooze_restore_done">Восстановление завершено (создано правил: %1$d)</string>
+    <string name="label_channel_fmt">Канал: %1$s</string>
+    <string name="label_key_fmt">Ключ: %1$s</string>
+    <string name="label_key_category_fmt">Ключ: %1$s | Категория: %2$s</string>
 </resources>

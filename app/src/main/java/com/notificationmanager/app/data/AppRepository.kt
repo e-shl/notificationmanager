@@ -74,7 +74,9 @@ class AppRepository(context: Context) {
                     useSingleField = obj.optBoolean("useSingleField", true),
                     titleRegex = obj.optString("titleRegex", ""),
                     textRegex = obj.optString("textRegex", ""),
-                    combineMode = combineMode
+                    combineMode = combineMode,
+                    channelIdRegex = obj.optString("channelIdRegex", ""),
+                    keyRegex = obj.optString("keyRegex", "")
                 )
             )
         }
@@ -96,6 +98,8 @@ class AppRepository(context: Context) {
                     put("titleRegex", rule.titleRegex)
                     put("textRegex", rule.textRegex)
                     put("combineMode", rule.combineMode.name)
+                    put("channelIdRegex", rule.channelIdRegex)
+                    put("keyRegex", rule.keyRegex)
                 }
             )
         }

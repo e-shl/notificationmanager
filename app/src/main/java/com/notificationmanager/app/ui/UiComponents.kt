@@ -572,13 +572,15 @@ fun NotificationPassportCard(
                         }
                     }
                     item.flagChips.forEach { flag ->
+                        val isChannel = flag.startsWith("ch:")
+                        val chipText = if (isChannel) stringResource(R.string.label_channel_fmt, flag.removePrefix("ch:")) else flag
                         val chipColor = when {
-                            flag.startsWith("ch:") -> MaterialTheme.colorScheme.secondary
+                            isChannel -> MaterialTheme.colorScheme.secondary
                             flag == "SYS_UI" || flag == "SYS_DND" -> DesignTokens.StatusSleep
                             flag == "NONE" -> MaterialTheme.colorScheme.onSurfaceVariant
                             else -> DesignTokens.StatusSleep
                         }
-                        MicroChip(text = flag, accentColor = chipColor, monospace = true)
+                        MicroChip(text = chipText, accentColor = chipColor, monospace = true)
                     }
                     if (!isSafe && !item.isOnlyInHistory) MicroChip(text = "Snooze ⚠", accentColor = DesignTokens.StatusWarning)
                 }
@@ -605,7 +607,7 @@ fun NotificationPassportCard(
             }
             AnimatedVisibility(visible = showRawKey) {
                 Surface(shape = DesignTokens.ChipShape, color = MaterialTheme.colorScheme.surface) {
-                    Text("key: ${item.key} | cat: ${item.category}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                    Text(stringResource(R.string.label_key_category_fmt, item.key, item.category), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

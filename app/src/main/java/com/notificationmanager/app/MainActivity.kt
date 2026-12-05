@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.notificationmanager.app.data.AppRepository
 import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.model.RuleAction
+import com.notificationmanager.app.model.RuleDraftSeed
 import com.notificationmanager.app.ui.AppIconBadge
 import com.notificationmanager.app.ui.DesignTokens
 import com.notificationmanager.app.ui.EmeraldDarkColorScheme
@@ -113,10 +114,7 @@ fun NotificationManagerApp(
     repository: AppRepository
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    var targetRegexPackage by remember { mutableStateOf<String?>(null) }
-    var targetRegexTitle by remember { mutableStateOf<String?>(null) }
-    var targetRegexText by remember { mutableStateOf<String?>(null) }
-    var targetDefaultAction by remember { mutableStateOf(RuleAction.DISMISS) }
+    var targetRuleSeed by remember { mutableStateOf<RuleDraftSeed?>(null) }
     var navTriggerId by remember { mutableIntStateOf(0) }
     var highlightRuleFromLog by remember { mutableStateOf<String?>(null) }
 
@@ -189,11 +187,8 @@ fun NotificationManagerApp(
                     0 -> ShadeScreen(
                         engine = engine,
                         repository = repository,
-                        onNavigateToRegex = { pkg, sampleTitle, sampleText, defaultAction ->
-                            targetRegexPackage = pkg
-                            targetRegexTitle = sampleTitle
-                            targetRegexText = sampleText
-                            targetDefaultAction = defaultAction
+                        onNavigateToRegex = { seed ->
+                            targetRuleSeed = seed
                             navTriggerId++
                             selectedTab = 2
                         },
@@ -203,16 +198,18 @@ fun NotificationManagerApp(
                     1 -> SnoozeRegistryScreen(
                         engine = engine,
                         repository = repository,
+                        onNavigateToRegex = { seed ->
+                            targetRuleSeed = seed
+                            navTriggerId++
+                            selectedTab = 2
+                        },
                         onOpenSettingsTab = { selectedTab = 2 },
                         onOpenShadeTab = { selectedTab = 0 }
                     )
                     2 -> FiltersScreen(
                         engine = engine,
                         repository = repository,
-                        preselectedPackage = targetRegexPackage,
-                        preselectedTitle = targetRegexTitle,
-                        preselectedText = targetRegexText,
-                        preselectedAction = targetDefaultAction,
+                        draftSeed = targetRuleSeed,
                         triggerId = navTriggerId,
                         externalHighlightRuleId = highlightRuleFromLog,
                         onOpenShadeTab = { selectedTab = 0 }
@@ -295,10 +292,10 @@ fun NotificationManagerApp(
                                             "ALLOW" -> DesignTokens.StatusSafe
                                             "TEST", "WAKE" -> DesignTokens.StatusInfo
                                             else -> when {
-                                                entry.message.contains("УДАЛЕНО") || entry.message.contains("ОТФИЛЬТРОВАНО") -> DesignTokens.StatusDanger
-                                                entry.message.contains("УСЫПЛЕНО ПРАВИЛОМ") || entry.message.contains("УСЫПЛЕНО") -> DesignTokens.StatusSleep
-                                                entry.message.contains("ПРОПУЩЕНО") -> DesignTokens.StatusSafe
-                                                entry.message.contains("[ТЕСТ]") || entry.message.contains("РАЗБУЖЕНО") -> DesignTokens.StatusInfo
+                                                entry.message.contains("УДАЛЕНО") || entry.message.contains("ОТФИЛЬТРОВАНО") || entry.message.contains("DISMISSED") || entry.message.contains("FILTERED") -> DesignTokens.StatusDanger
+                                                entry.message.contains("УСЫПЛЕНО ПРАВИЛОМ") || entry.message.contains("УСЫПЛЕНО") || entry.message.contains("SNOOZED") -> DesignTokens.StatusSleep
+                                                entry.message.contains("ПРОПУЩЕНО") || entry.message.contains("PASSED") -> DesignTokens.StatusSafe
+                                                entry.message.contains("[ТЕСТ]") || entry.message.contains("РАЗБУЖЕНО") || entry.message.contains("[TEST]") || entry.message.contains("WOKEN") -> DesignTokens.StatusInfo
                                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                                             }
                                         }

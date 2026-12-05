@@ -54,7 +54,19 @@ data class SnoozedNotificationItem(
     val key: String,
     val packageName: String,
     val shortId: String,
-    val untilMillis: Long
+    val untilMillis: Long,
+    val title: String = "",
+    val text: String = "",
+    val channelId: String = ""
+)
+
+data class RuleDraftSeed(
+    val packageName: String,
+    val title: String = "",
+    val text: String = "",
+    val channelId: String = "",
+    val key: String = "",
+    val defaultAction: RuleAction = RuleAction.DISMISS
 )
 
 data class RegexRule(
@@ -67,11 +79,25 @@ data class RegexRule(
     val useSingleField: Boolean = true,
     val titleRegex: String = "",
     val textRegex: String = "",
-    val combineMode: CombineMode = CombineMode.AND
+    val combineMode: CombineMode = CombineMode.AND,
+    val channelIdRegex: String = "",
+    val keyRegex: String = ""
 ) {
     private fun matchToken(pattern: String, target: String): String? {
         if (pattern.isBlank() || target.isBlank()) return null
         return runCatching { Regex(pattern, RegexOption.IGNORE_CASE).find(target)?.value }.getOrNull()
+    }
+
+    fun matchesChannel(channelId: String): Boolean {
+        if (channelIdRegex.isBlank()) return true
+        if (channelId.isBlank()) return false
+        return matchToken(channelIdRegex, channelId) != null
+    }
+
+    fun matchesKey(notifKey: String): Boolean {
+        if (keyRegex.isBlank()) return true
+        if (notifKey.isBlank()) return false
+        return matchToken(keyRegex, notifKey) != null
     }
 
     fun findWhiteMatch(title: String, text: String): String? {
@@ -80,14 +106,22 @@ data class RegexRule(
         return matchToken(whiteListRegex, full)
     }
 
-    fun findBlockedMatch(title: String, text: String): String? {
+    fun findBlockedMatch(title: String, text: String, channelId: String = "", notifKey: String = ""): String? {
+        if (!matchesChannel(channelId)) return null
+        if (!matchesKey(notifKey)) return null
+        val extraToken = when {
+            keyRegex.isNotBlank() -> "key:$notifKey"
+            channelIdRegex.isNotBlank() -> "ch:$channelId"
+            else -> null
+        }
         return if (useSingleField) {
+            if (blackListRegex.isBlank()) return extraToken
             val full = "$title $text".trim()
             matchToken(blackListRegex, full)
         } else {
             val hasTitlePat = titleRegex.isNotBlank()
             val hasTextPat = textRegex.isNotBlank()
-            if (!hasTitlePat && !hasTextPat) return null
+            if (!hasTitlePat && !hasTextPat) return extraToken
             val mTitle = if (hasTitlePat) matchToken(titleRegex, title) else null
             val mText = if (hasTextPat) matchToken(textRegex, text) else null
             when (combineMode) {
@@ -144,5 +178,6 @@ data class SnoozedBackupEntry(
     val packageName: String,
     val title: String,
     val text: String,
+    val channelId: String = "",
     val linkedRuleId: String?
 )

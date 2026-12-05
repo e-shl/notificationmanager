@@ -61,6 +61,7 @@ import com.notificationmanager.app.model.ActiveNotificationItem
 import com.notificationmanager.app.model.AppMeta
 import com.notificationmanager.app.model.NotificationClassifier
 import com.notificationmanager.app.model.RuleAction
+import com.notificationmanager.app.model.RuleDraftSeed
 import com.notificationmanager.app.model.SuppressionGroup
 import kotlinx.coroutines.launch
 
@@ -68,7 +69,7 @@ import kotlinx.coroutines.launch
 fun ShadeScreen(
     engine: NotificationEngine,
     repository: AppRepository,
-    onNavigateToRegex: (pkg: String, title: String?, text: String?, defaultAction: RuleAction) -> Unit,
+    onNavigateToRegex: (RuleDraftSeed) -> Unit,
     onOpenSettingsTab: () -> Unit,
     onOpenSnoozedTab: () -> Unit
 ) {
@@ -263,7 +264,9 @@ fun ShadeScreen(
                                 refresh()
                             }
                         },
-                        onRegexClick = { t, b -> onNavigateToRegex(pkg, t, b, RuleAction.SNOOZE_100Y) },
+                        onRegexClick = { t, b, ch, k ->
+                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), RuleAction.SNOOZE_100Y))
+                        },
                         onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
                     )
                 }
@@ -309,7 +312,9 @@ fun ShadeScreen(
                                 refresh()
                             }
                         },
-                        onRegexClick = { t, b -> onNavigateToRegex(pkg, t, b, RuleAction.DISMISS) },
+                        onRegexClick = { t, b, ch, k ->
+                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), RuleAction.DISMISS))
+                        },
                         onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
                     )
                 }
@@ -329,7 +334,7 @@ private fun AppSpoilerGroup(
     onToggle: () -> Unit,
     onSnoozeAllClick: () -> Unit,
     onSnoozeClick: (ActiveNotificationItem) -> Unit,
-    onRegexClick: (String?, String?) -> Unit,
+    onRegexClick: (String?, String?, String?, String?) -> Unit,
     onRemoveHistoryClick: (ActiveNotificationItem) -> Unit
 ) {
     ElevatedCard(
@@ -408,7 +413,7 @@ private fun AppSpoilerGroup(
                         }
                     } else if (!isSafeGroup) {
                         FilledTonalButton(
-                            onClick = { onRegexClick(null, null) },
+                            onClick = { onRegexClick(null, null, null, null) },
                             shape = DesignTokens.ButtonShape,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
@@ -431,7 +436,9 @@ private fun AppSpoilerGroup(
                             onRegexClick = {
                                 val t = item.title.takeIf { !it.startsWith("(") }.orEmpty().ifBlank { null }
                                 val b = item.text.takeIf { !it.startsWith("(") }.orEmpty().ifBlank { null }
-                                onRegexClick(t, b)
+                                val ch = item.channelId.ifBlank { null }
+                                val k = item.key.ifBlank { null }
+                                onRegexClick(t, b, ch, k)
                             },
                             onRemoveHistoryClick = { onRemoveHistoryClick(item) }
                         )

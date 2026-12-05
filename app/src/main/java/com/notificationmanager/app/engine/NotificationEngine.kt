@@ -109,7 +109,11 @@ class NotificationEngine(
         draftBlackRegex: String,
         draftTitleRegex: String,
         draftTextRegex: String,
-        draftCombineMode: CombineMode
+        draftCombineMode: CombineMode,
+        sampleChannelId: String = "",
+        draftChannelRegex: String = "",
+        sampleKey: String = "",
+        draftKeyRegex: String = ""
     ): RegexPreviewResult = RuleEvaluator.evaluatePreview(
         context = context,
         rules = repository.getRules(),
@@ -121,7 +125,11 @@ class NotificationEngine(
         draftBlackRegex = draftBlackRegex,
         draftTitleRegex = draftTitleRegex,
         draftTextRegex = draftTextRegex,
-        draftCombineMode = draftCombineMode
+        draftCombineMode = draftCombineMode,
+        sampleChannelId = sampleChannelId,
+        draftChannelRegex = draftChannelRegex,
+        sampleKey = sampleKey,
+        draftKeyRegex = draftKeyRegex
     )
 
     suspend fun wakeSnoozedMatchingRule(rule: RegexRule): Int {
@@ -132,7 +140,14 @@ class NotificationEngine(
         for (item in snoozed) {
             if (rule.packageName != "*" && rule.packageName != item.packageName) continue
             val snap = historyByKey[item.key]
-            val matchesPattern = if (snap != null) rule.findBlockedMatch(snap.title, snap.text) != null else true
+            val title = item.title.ifBlank { snap?.title.orEmpty() }
+            val text = item.text.ifBlank { snap?.text.orEmpty() }
+            val ch = item.channelId.ifBlank { snap?.channelId.orEmpty() }
+            val matchesPattern = if (snap != null || title.isNotEmpty() || text.isNotEmpty() || ch.isNotEmpty()) {
+                rule.findBlockedMatch(title, text, ch) != null
+            } else {
+                true
+            }
             if (matchesPattern && wakeUpNotification(item.key)) woken++
         }
         return woken
@@ -196,19 +211,36 @@ class NotificationEngine(
     }
 
     suspend fun getSnoozedNotifications(): List<SnoozedNotificationItem> = withContext(Dispatchers.IO) {
-        if (ShizukuBridge.isAvailable()) {
-            val fromDump = DumpsysNotificationParser.parseSnoozed(ShizukuBridge.runShell("dumpsys notification --noredact"))
-            if (fromDump.isNotEmpty()) return@withContext fromDump
+        val rawList = if (ShizukuBridge.isAvailable()) {
+            DumpsysNotificationParser.parseSnoozed(ShizukuBridge.runShell("dumpsys notification --noredact"))
+        } else {
+            emptyList()
+        }.ifEmpty {
+            val listener = DaemonNotificationListener.instance
+            if (listener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    listener.snoozedNotifications.map {
+                        SnoozedNotificationItem(it.key, it.packageName, NotificationClassifier.extractShortId(it.key), 0L)
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
         }
-        val listener = DaemonNotificationListener.instance
-        if (listener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            return@withContext runCatching {
-                listener.snoozedNotifications.map {
-                    SnoozedNotificationItem(it.key, it.packageName, NotificationClassifier.extractShortId(it.key), 0L)
-                }
-            }.getOrDefault(emptyList())
+        if (rawList.isEmpty()) return@withContext emptyList()
+        val historyByKey = repository.getHistory().associateBy { it.key }
+        rawList.map { item ->
+            val snap = historyByKey[item.key]
+            if (snap != null) {
+                item.copy(
+                    title = item.title.ifBlank { snap.title },
+                    text = item.text.ifBlank { snap.text },
+                    channelId = item.channelId.ifBlank { snap.channelId }
+                )
+            } else {
+                item
+            }
         }
-        emptyList()
     }
 
     fun isForceSnoozedKey(key: String): Boolean = repository.isForceSnoozedKey(key)

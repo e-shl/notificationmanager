@@ -19,12 +19,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -41,14 +44,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FiltersScreen(
     engine: NotificationEngine,
     repository: AppRepository,
-    preselectedPackage: String?,
-    preselectedTitle: String?,
-    preselectedText: String?,
-    preselectedAction: RuleAction = RuleAction.DISMISS,
+    draftSeed: RuleDraftSeed? = null,
     triggerId: Int = 0,
     externalHighlightRuleId: String? = null,
     onOpenShadeTab: () -> Unit = {}
@@ -105,16 +106,28 @@ fun FiltersScreen(
         }
     }
 
-    var pkgInput by remember { mutableStateOf(preselectedPackage ?: "*") }
-    var whiteInput by remember { mutableStateOf("") }
+    fun tfv(s: String) = TextFieldValue(s, TextRange(s.length))
+
+    var pkgInput by remember { mutableStateOf(draftSeed?.packageName?.ifBlank { "*" } ?: "*") }
+    var whiteInput by remember { mutableStateOf(tfv("")) }
     var useSingleField by remember { mutableStateOf(true) }
-    var blackInput by remember { mutableStateOf("") }
-    var titleRegexInput by remember { mutableStateOf("") }
-    var textRegexInput by remember { mutableStateOf("") }
+    var blackInput by remember { mutableStateOf(tfv("")) }
+    var titleRegexInput by remember { mutableStateOf(tfv("")) }
+    var textRegexInput by remember { mutableStateOf(tfv("")) }
+    var channelRegexInput by remember { mutableStateOf("") }
+    var keyRegexInput by remember { mutableStateOf("") }
     var combineMode by remember { mutableStateOf(CombineMode.AND) }
-    var ruleAction by remember { mutableStateOf(preselectedAction) }
+    var ruleAction by remember { mutableStateOf(draftSeed?.defaultAction ?: RuleAction.DISMISS) }
     var sandboxTitle by remember { mutableStateOf("") }
     var sandboxText by remember { mutableStateOf("") }
+    var activeSeed by remember { mutableStateOf<RuleDraftSeed?>(draftSeed) }
+
+    fun toSmartRegex(raw: String): String {
+        val escaped = raw.trim().replace(Regex("""([\\.*+?^$()|\[\]{}])""")) { """\${it.value}""" }
+        return escaped
+            .replace(Regex("""\d+(?:[.,]\d+)?"""), Regex.escapeReplacement("""\d+([.,]\d+)?"""))
+            .replace(Regex("""\s+"""), Regex.escapeReplacement("""\s+"""))
+    }
 
     fun handleRuleImport(rawJson: String) {
         testScope.launch {
@@ -180,55 +193,62 @@ fun FiltersScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            engine.sendSystemTestNotification(pkgInput, whiteInput, blackInput.ifBlank { textRegexInput }, sandboxText)
+            engine.sendSystemTestNotification(pkgInput, whiteInput.text, blackInput.text.ifBlank { textRegexInput.text }, sandboxText)
             testScope.launch { delay(450) }
         }
     }
 
     LaunchedEffect(triggerId) {
-        if (triggerId > 0) {
-            pkgInput = preselectedPackage ?: "*"
-            whiteInput = ""
-            ruleAction = preselectedAction
-            val cleanTitle = preselectedTitle?.take(80).orEmpty()
-            val cleanText = preselectedText?.take(80).orEmpty()
+        val seed = draftSeed
+        if (triggerId > 0 && seed != null) {
+            activeSeed = seed
+            pkgInput = seed.packageName.ifBlank { "*" }
+            whiteInput = tfv("")
+            ruleAction = seed.defaultAction
+            val cleanTitle = seed.title.take(80)
+            val cleanText = seed.text.take(80)
+            val cleanChannel = seed.channelId.take(80)
             sandboxTitle = cleanTitle
             sandboxText = cleanText
+            keyRegexInput = ""
+            channelRegexInput = if (cleanTitle.isBlank() && cleanText.isBlank() && cleanChannel.isNotBlank()) {
+                toSmartRegex(cleanChannel)
+            } else {
+                ""
+            }
             if (cleanTitle.isNotBlank() || cleanText.isNotBlank()) {
-                fun toSmartRegex(raw: String): String {
-                    val escaped = raw.replace(Regex("""([\\.*+?^$()|\[\]{}])""")) { """\${it.value}""" }
-                    return escaped
-                        .replace(Regex("""\d+(?:[.,]\d+)?"""), Regex.escapeReplacement("""\d+([.,]\d+)?"""))
-                        .replace(Regex("""\s+"""), Regex.escapeReplacement("""\s+"""))
-                }
                 useSingleField = false
-                titleRegexInput = toSmartRegex(cleanTitle)
-                textRegexInput = toSmartRegex(cleanText)
+                titleRegexInput = tfv(toSmartRegex(cleanTitle))
+                textRegexInput = tfv(toSmartRegex(cleanText))
                 combineMode = CombineMode.AND
-                blackInput = ""
+                blackInput = tfv("")
             } else {
                 useSingleField = true
-                blackInput = ""
-                titleRegexInput = ""
-                textRegexInput = ""
+                blackInput = tfv("")
+                titleRegexInput = tfv("")
+                textRegexInput = tfv("")
             }
         }
     }
 
     val previewResult = remember(
-        sandboxTitle, sandboxText, pkgInput, whiteInput,
-        useSingleField, blackInput, titleRegexInput, textRegexInput, combineMode, rules
+        sandboxTitle, sandboxText, pkgInput, whiteInput.text,
+        useSingleField, blackInput.text, titleRegexInput.text, textRegexInput.text, combineMode, channelRegexInput, keyRegexInput, activeSeed, rules
     ) {
         engine.evaluateRegexPreview(
             sampleTitle = sandboxTitle,
             sampleText = sandboxText,
             targetPackage = pkgInput,
-            draftWhiteRegex = whiteInput,
+            draftWhiteRegex = whiteInput.text,
             draftUseSingleField = useSingleField,
-            draftBlackRegex = blackInput,
-            draftTitleRegex = titleRegexInput,
-            draftTextRegex = textRegexInput,
-            draftCombineMode = combineMode
+            draftBlackRegex = blackInput.text,
+            draftTitleRegex = titleRegexInput.text,
+            draftTextRegex = textRegexInput.text,
+            draftCombineMode = combineMode,
+            sampleChannelId = activeSeed?.channelId.orEmpty(),
+            draftChannelRegex = channelRegexInput,
+            sampleKey = activeSeed?.key.orEmpty(),
+            draftKeyRegex = keyRegexInput
         )
     }
 
@@ -306,6 +326,73 @@ fun FiltersScreen(
                         }
                     }
 
+                    activeSeed?.let { seed ->
+                        val seedTitleRx = remember(seed) { toSmartRegex(seed.title.take(80)) }
+                        val seedTextRx = remember(seed) { toSmartRegex(seed.text.take(80)) }
+                        val seedChannelRx = remember(seed) { toSmartRegex(seed.channelId.take(80)) }
+                        val seedKeyRx = remember(seed) {
+                            seed.key.trim().replace(Regex("""([\\.*+?^$()|\[\]{}])""")) { """\${it.value}""" }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = stringResource(R.string.preset_criteria_header),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (seed.packageName.isNotBlank()) {
+                                    val pkgSelected = pkgInput.trim() == seed.packageName
+                                    FilterChip(
+                                        selected = pkgSelected,
+                                        onClick = { pkgInput = if (pkgSelected) "*" else seed.packageName },
+                                        label = { Text(stringResource(R.string.preset_pkg, seed.packageName), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                }
+                                if (seedChannelRx.isNotBlank()) {
+                                    val chSelected = channelRegexInput == seedChannelRx
+                                    FilterChip(
+                                        selected = chSelected,
+                                        onClick = { channelRegexInput = if (chSelected) "" else seedChannelRx },
+                                        label = { Text(stringResource(R.string.preset_channel, seed.channelId), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                }
+                                if (seedKeyRx.isNotBlank()) {
+                                    val keySelected = keyRegexInput == seedKeyRx
+                                    FilterChip(
+                                        selected = keySelected,
+                                        onClick = { keyRegexInput = if (keySelected) "" else seedKeyRx },
+                                        label = { Text(stringResource(R.string.preset_key, seed.key), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                }
+                                if (seedTitleRx.isNotBlank()) {
+                                    val titleSelected = if (useSingleField) blackInput.text.contains(seedTitleRx) else titleRegexInput.text == seedTitleRx
+                                    FilterChip(
+                                        selected = titleSelected,
+                                        onClick = {
+                                            if (useSingleField) blackInput = tfv(if (titleSelected) "" else seedTitleRx)
+                                            else titleRegexInput = tfv(if (titleSelected) "" else seedTitleRx)
+                                        },
+                                        label = { Text(stringResource(R.string.preset_title), style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                                if (seedTextRx.isNotBlank()) {
+                                    val textSelected = if (useSingleField) blackInput.text.contains(seedTextRx) else textRegexInput.text == seedTextRx
+                                    FilterChip(
+                                        selected = textSelected,
+                                        onClick = {
+                                            if (useSingleField) blackInput = tfv(if (textSelected) "" else seedTextRx)
+                                            else textRegexInput = tfv(if (textSelected) "" else seedTextRx)
+                                        },
+                                        label = { Text(stringResource(R.string.preset_text), style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = pkgInput,
                         onValueChange = { pkgInput = it },
@@ -313,6 +400,7 @@ fun FiltersScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    var isWhiteFocused by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = whiteInput,
                         onValueChange = { whiteInput = it },
@@ -320,8 +408,15 @@ fun FiltersScreen(
                         placeholder = {
                             Text(stringResource(R.string.hint_whitelist), style = MaterialTheme.typography.bodySmall)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isWhiteFocused = it.isFocused }
                     )
+                    if (isWhiteFocused) {
+                        RegexQuickKeyboardRow(onInsertToken = { tok ->
+                            whiteInput = insertRegexTokenAtCursor(whiteInput, tok)
+                        })
+                    }
 
                     RuleFieldsSection(
                         useSingleField = useSingleField,
@@ -336,11 +431,16 @@ fun FiltersScreen(
                         onCombineModeChange = { combineMode = it },
                         action = ruleAction,
                         onActionChange = { ruleAction = it },
-                        snoozeDurationText = snoozePeriodText
+                        snoozeDurationText = snoozePeriodText,
+                        channelRegex = channelRegexInput,
+                        onClearChannelRegex = { channelRegexInput = "" },
+                        keyRegex = keyRegexInput,
+                        onClearKeyRegex = { keyRegexInput = "" },
+                        isWhitelistFocused = isWhiteFocused
                     )
 
-                    val canAdd = if (useSingleField) blackInput.isNotBlank()
-                    else (titleRegexInput.isNotBlank() || textRegexInput.isNotBlank())
+                    val canAdd = channelRegexInput.isNotBlank() || keyRegexInput.isNotBlank() ||
+                        (if (useSingleField) blackInput.text.isNotBlank() else (titleRegexInput.text.isNotBlank() || textRegexInput.text.isNotBlank()))
 
                     Button(
                         onClick = {
@@ -348,13 +448,15 @@ fun FiltersScreen(
                                 val candidate = RegexRule(
                                     id = UUID.randomUUID().toString(),
                                     packageName = pkgInput.trim().ifEmpty { "*" },
-                                    whiteListRegex = whiteInput.trim(),
-                                    blackListRegex = blackInput.trim(),
+                                    whiteListRegex = whiteInput.text.trim(),
+                                    blackListRegex = blackInput.text.trim(),
                                     action = ruleAction,
                                     useSingleField = useSingleField,
-                                    titleRegex = titleRegexInput.trim(),
-                                    textRegex = textRegexInput.trim(),
-                                    combineMode = combineMode
+                                    titleRegex = titleRegexInput.text.trim(),
+                                    textRegex = textRegexInput.text.trim(),
+                                    combineMode = combineMode,
+                                    channelIdRegex = channelRegexInput.trim(),
+                                    keyRegex = keyRegexInput.trim()
                                 )
                                 val existingDup = rules.firstOrNull { r ->
                                     r.packageName == candidate.packageName &&
@@ -364,7 +466,9 @@ fun FiltersScreen(
                                         r.blackListRegex == candidate.blackListRegex &&
                                         r.titleRegex == candidate.titleRegex &&
                                         r.textRegex == candidate.textRegex &&
-                                        r.combineMode == candidate.combineMode
+                                        r.combineMode == candidate.combineMode &&
+                                        r.channelIdRegex == candidate.channelIdRegex &&
+                                        r.keyRegex == candidate.keyRegex
                                 }
                                 if (existingDup != null) {
                                     highlightedRuleId = existingDup.id
@@ -372,10 +476,12 @@ fun FiltersScreen(
                                 } else {
                                     repository.addOrUpdateRule(candidate)
                                     DaemonNotificationListener.instance?.sweepActiveNotifications()
-                                    whiteInput = ""
-                                    blackInput = ""
-                                    titleRegexInput = ""
-                                    textRegexInput = ""
+                                    whiteInput = tfv("")
+                                    blackInput = tfv("")
+                                    titleRegexInput = tfv("")
+                                    textRegexInput = tfv("")
+                                    channelRegexInput = ""
+                                    keyRegexInput = ""
                                 }
                             }
                         },
@@ -468,13 +574,13 @@ fun FiltersScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                val testDraft = if (useSingleField) blackInput else textRegexInput.ifBlank { titleRegexInput }
+                                val testDraft = if (useSingleField) blackInput.text else textRegexInput.text.ifBlank { titleRegexInput.text }
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                                 ) {
                                     notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else {
-                                    engine.sendSystemTestNotification(pkgInput, whiteInput, testDraft, sandboxText)
+                                    engine.sendSystemTestNotification(pkgInput, whiteInput.text, testDraft, sandboxText)
                                     testScope.launch { delay(450) }
                                 }
                             },
@@ -644,26 +750,32 @@ private fun EditableRuleCard(
     onSave: (RegexRule) -> Unit,
     onDelete: () -> Unit
 ) {
+    fun tfv(s: String) = TextFieldValue(s, TextRange(s.length))
+
     var editPkg by remember(rule.id, rule.packageName) { mutableStateOf(rule.packageName) }
-    var editWhite by remember(rule.id, rule.whiteListRegex) { mutableStateOf(rule.whiteListRegex) }
+    var editWhite by remember(rule.id, rule.whiteListRegex) { mutableStateOf(tfv(rule.whiteListRegex)) }
     var editSingle by remember(rule.id, rule.useSingleField) { mutableStateOf(rule.useSingleField) }
-    var editBlack by remember(rule.id, rule.blackListRegex) { mutableStateOf(rule.blackListRegex) }
-    var editTitle by remember(rule.id, rule.titleRegex) { mutableStateOf(rule.titleRegex) }
-    var editText by remember(rule.id, rule.textRegex) { mutableStateOf(rule.textRegex) }
+    var editBlack by remember(rule.id, rule.blackListRegex) { mutableStateOf(tfv(rule.blackListRegex)) }
+    var editTitle by remember(rule.id, rule.titleRegex) { mutableStateOf(tfv(rule.titleRegex)) }
+    var editText by remember(rule.id, rule.textRegex) { mutableStateOf(tfv(rule.textRegex)) }
     var editCombine by remember(rule.id, rule.combineMode) { mutableStateOf(rule.combineMode) }
     var editAction by remember(rule.id, rule.action) { mutableStateOf(rule.action) }
+    var editChannel by remember(rule.id, rule.channelIdRegex) { mutableStateOf(rule.channelIdRegex) }
+    var editKey by remember(rule.id, rule.keyRegex) { mutableStateOf(rule.keyRegex) }
 
     val hasChanges = editPkg.trim() != rule.packageName ||
-            editWhite.trim() != rule.whiteListRegex ||
+            editWhite.text.trim() != rule.whiteListRegex ||
             editSingle != rule.useSingleField ||
-            editBlack.trim() != rule.blackListRegex ||
-            editTitle.trim() != rule.titleRegex ||
-            editText.trim() != rule.textRegex ||
+            editBlack.text.trim() != rule.blackListRegex ||
+            editTitle.text.trim() != rule.titleRegex ||
+            editText.text.trim() != rule.textRegex ||
             editCombine != rule.combineMode ||
-            editAction != rule.action
+            editAction != rule.action ||
+            editChannel.trim() != rule.channelIdRegex ||
+            editKey.trim() != rule.keyRegex
 
-    val canSave = if (editSingle) editBlack.isNotBlank()
-    else (editTitle.isNotBlank() || editText.isNotBlank())
+    val canSave = editChannel.isNotBlank() || editKey.isNotBlank() ||
+        (if (editSingle) editBlack.text.isNotBlank() else (editTitle.text.isNotBlank() || editText.text.isNotBlank()))
 
     val groupAccent = if (!rule.enabled) {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -745,13 +857,21 @@ private fun EditableRuleCard(
                 textStyle = MaterialTheme.typography.bodySmall
             )
 
+            var isEditWhiteFocused by remember { mutableStateOf(false) }
             OutlinedTextField(
                 value = editWhite,
                 onValueChange = { editWhite = it },
                 label = { Text(stringResource(R.string.label_whitelist_short), style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { isEditWhiteFocused = it.isFocused },
                 textStyle = MaterialTheme.typography.bodySmall
             )
+            if (isEditWhiteFocused) {
+                RegexQuickKeyboardRow(onInsertToken = { tok ->
+                    editWhite = insertRegexTokenAtCursor(editWhite, tok)
+                })
+            }
 
             RuleFieldsSection(
                 useSingleField = editSingle,
@@ -766,7 +886,12 @@ private fun EditableRuleCard(
                 onCombineModeChange = { editCombine = it },
                 action = editAction,
                 onActionChange = { editAction = it },
-                snoozeDurationText = snoozeDurationText
+                snoozeDurationText = snoozeDurationText,
+                channelRegex = editChannel,
+                onClearChannelRegex = { editChannel = "" },
+                keyRegex = editKey,
+                onClearKeyRegex = { editKey = "" },
+                isWhitelistFocused = isEditWhiteFocused
             )
 
             if (hasChanges && canSave) {
@@ -775,13 +900,15 @@ private fun EditableRuleCard(
                         onSave(
                             rule.copy(
                                 packageName = editPkg.trim().ifEmpty { "*" },
-                                whiteListRegex = editWhite.trim(),
+                                whiteListRegex = editWhite.text.trim(),
                                 useSingleField = editSingle,
-                                blackListRegex = editBlack.trim(),
-                                titleRegex = editTitle.trim(),
-                                textRegex = editText.trim(),
+                                blackListRegex = editBlack.text.trim(),
+                                titleRegex = editTitle.text.trim(),
+                                textRegex = editText.text.trim(),
                                 combineMode = editCombine,
-                                action = editAction
+                                action = editAction,
+                                channelIdRegex = editChannel.trim(),
+                                keyRegex = editKey.trim()
                             )
                         )
                     },

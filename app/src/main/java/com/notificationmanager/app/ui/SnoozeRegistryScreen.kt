@@ -7,6 +7,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RemoveCircleOutline
@@ -68,6 +71,7 @@ import com.notificationmanager.app.data.AppRepository
 import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.engine.NotificationListenerEntry
 import com.notificationmanager.app.model.RuleAction
+import com.notificationmanager.app.model.RuleDraftSeed
 import com.notificationmanager.app.model.SnoozedBackupEntry
 import com.notificationmanager.app.model.SnoozedNotificationItem
 import kotlinx.coroutines.launch
@@ -75,10 +79,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SnoozeRegistryScreen(
     engine: NotificationEngine,
     repository: AppRepository,
+    onNavigateToRegex: (RuleDraftSeed) -> Unit = {},
     onOpenSettingsTab: () -> Unit,
     onOpenShadeTab: () -> Unit
 ) {
@@ -378,11 +384,18 @@ fun SnoozeRegistryScreen(
                         }
                         val matchedRule = snoozeRules.getOrNull(matchedRuleIdx)
 
-                        if (item.untilMillis > 0L || matchedRule != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        if (item.untilMillis > 0L || matchedRule != null || item.channelId.isNotBlank()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                if (item.channelId.isNotBlank()) {
+                                    MicroChip(
+                                        text = stringResource(R.string.label_channel_fmt, item.channelId),
+                                        accentColor = MaterialTheme.colorScheme.secondary,
+                                        monospace = true
+                                    )
+                                }
                                 if (matchedRule != null) {
                                     Surface(
                                         shape = DesignTokens.ChipShape,
@@ -420,12 +433,57 @@ fun SnoozeRegistryScreen(
                             }
                         }
 
+                        if (item.title.isNotBlank() || item.text.isNotBlank()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (item.title.isNotBlank()) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (item.text.isNotBlank()) {
+                                    Text(
+                                        text = item.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3
+                                    )
+                                }
+                            }
+                        }
+
                         Text(
-                            text = "key: ${item.key}",
+                            text = stringResource(R.string.label_key_fmt, item.key),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        FilledTonalButton(
+                            onClick = {
+                                onNavigateToRegex(
+                                    RuleDraftSeed(
+                                        packageName = item.packageName,
+                                        title = item.title,
+                                        text = item.text,
+                                        channelId = item.channelId,
+                                        key = item.key,
+                                        defaultAction = RuleAction.SNOOZE_100Y
+                                    )
+                                )
+                            },
+                            shape = DesignTokens.ButtonShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                        ) {
+                            Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.to_rule_builder),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
 
                         if (matchedRule != null) {
                             FilledTonalButton(

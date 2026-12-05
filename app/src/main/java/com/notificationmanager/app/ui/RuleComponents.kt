@@ -1,18 +1,37 @@
 package com.notificationmanager.app.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.notificationmanager.app.R
 import com.notificationmanager.app.model.CombineMode
 import com.notificationmanager.app.model.RuleAction
+
+fun insertRegexTokenAtCursor(current: TextFieldValue, token: String): TextFieldValue {
+    val text = current.text
+    val start = current.selection.start.coerceIn(0, text.length)
+    val end = current.selection.end.coerceIn(0, text.length)
+    val minPos = minOf(start, end)
+    val maxPos = maxOf(start, end)
+    val newText = text.substring(0, minPos) + token + text.substring(maxPos)
+    val cursorOffset = if (token == "()") minPos + 1 else minPos + token.length
+    return TextFieldValue(
+        text = newText,
+        selection = TextRange(cursorOffset)
+    )
+}
 
 @Composable
 fun BackupOverflowMenu(
@@ -79,19 +98,54 @@ fun BackupOverflowMenu(
 fun RuleFieldsSection(
     useSingleField: Boolean,
     onUseSingleFieldChange: (Boolean) -> Unit,
-    blackRegex: String,
-    onBlackRegexChange: (String) -> Unit,
-    titleRegex: String,
-    onTitleRegexChange: (String) -> Unit,
-    textRegex: String,
-    onTextRegexChange: (String) -> Unit,
+    blackRegex: TextFieldValue,
+    onBlackRegexChange: (TextFieldValue) -> Unit,
+    titleRegex: TextFieldValue,
+    onTitleRegexChange: (TextFieldValue) -> Unit,
+    textRegex: TextFieldValue,
+    onTextRegexChange: (TextFieldValue) -> Unit,
     combineMode: CombineMode,
     onCombineModeChange: (CombineMode) -> Unit,
     action: RuleAction,
     onActionChange: (RuleAction) -> Unit,
-    snoozeDurationText: String
+    snoozeDurationText: String,
+    channelRegex: String = "",
+    onClearChannelRegex: (() -> Unit)? = null,
+    keyRegex: String = "",
+    onClearKeyRegex: (() -> Unit)? = null,
+    isWhitelistFocused: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (channelRegex.isNotBlank()) {
+            InputChip(
+                selected = true,
+                onClick = { onClearChannelRegex?.invoke() },
+                label = {
+                    Text(
+                        text = stringResource(R.string.channel_filter_chip, channelRegex),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
+                trailingIcon = if (onClearChannelRegex != null) {
+                    { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                } else null
+            )
+        }
+        if (keyRegex.isNotBlank()) {
+            InputChip(
+                selected = true,
+                onClick = { onClearKeyRegex?.invoke() },
+                label = {
+                    Text(
+                        text = stringResource(R.string.key_filter_chip, keyRegex),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
+                trailingIcon = if (onClearKeyRegex != null) {
+                    { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                } else null
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -120,7 +174,14 @@ fun RuleFieldsSection(
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.bodySmall
             )
+            if (!isWhitelistFocused) {
+                RegexQuickKeyboardRow(onInsertToken = { tok ->
+                    onBlackRegexChange(insertRegexTokenAtCursor(blackRegex, tok))
+                })
+            }
         } else {
+            var isTitleFocused by remember { mutableStateOf(false) }
+
             OutlinedTextField(
                 value = titleRegex,
                 onValueChange = onTitleRegexChange,
@@ -128,25 +189,41 @@ fun RuleFieldsSection(
                 placeholder = {
                     Text(stringResource(R.string.hint_title_regex), style = MaterialTheme.typography.bodySmall)
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { isTitleFocused = it.isFocused },
                 textStyle = MaterialTheme.typography.bodySmall
             )
+            if (isTitleFocused) {
+                RegexQuickKeyboardRow(onInsertToken = { tok ->
+                    onTitleRegexChange(insertRegexTokenAtCursor(titleRegex, tok))
+                })
+            }
 
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = combineMode == CombineMode.AND,
-                    onClick = { onCombineModeChange(CombineMode.AND) },
-                    label = { Text(stringResource(R.string.combine_and), style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FilterChip(
-                    selected = combineMode == CombineMode.OR,
-                    onClick = { onCombineModeChange(CombineMode.OR) },
-                    label = { Text(stringResource(R.string.combine_or), style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.fillMaxWidth()
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.combine_switch_title),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = stringResource(
+                            if (combineMode == CombineMode.AND) R.string.combine_and else R.string.combine_or
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = combineMode == CombineMode.AND,
+                    onCheckedChange = { checked ->
+                        onCombineModeChange(if (checked) CombineMode.AND else CombineMode.OR)
+                    }
                 )
             }
 
@@ -160,6 +237,11 @@ fun RuleFieldsSection(
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.bodySmall
             )
+            if (!isWhitelistFocused && !isTitleFocused) {
+                RegexQuickKeyboardRow(onInsertToken = { tok ->
+                    onTextRegexChange(insertRegexTokenAtCursor(textRegex, tok))
+                })
+            }
         }
 
         Text(
@@ -187,6 +269,39 @@ fun RuleFieldsSection(
                     )
                 },
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+@Composable
+fun RegexQuickKeyboardRow(onInsertToken: (String) -> Unit) {
+    val keys = remember {
+        listOf(
+            R.string.qkey_or to "|",
+            R.string.qkey_number to """\d+""",
+            R.string.qkey_decimal to """\d+([.,]\d+)?""",
+            R.string.qkey_any_text to ".*",
+            R.string.qkey_space to """\s+""",
+            R.string.qkey_group to "()"
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        keys.forEach { (labelRes, token) ->
+            SuggestionChip(
+                onClick = { onInsertToken(token) },
+                label = {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 28.dp)
             )
         }
     }
