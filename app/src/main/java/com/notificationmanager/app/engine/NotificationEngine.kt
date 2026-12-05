@@ -113,7 +113,9 @@ class NotificationEngine(
         sampleChannelId: String = "",
         draftChannelRegex: String = "",
         sampleKey: String = "",
-        draftKeyRegex: String = ""
+        draftKeyRegex: String = "",
+        sampleCategory: String = "",
+        draftCategoryRegex: String = ""
     ): RegexPreviewResult = RuleEvaluator.evaluatePreview(
         context = context,
         rules = repository.getRules(),
@@ -129,7 +131,9 @@ class NotificationEngine(
         sampleChannelId = sampleChannelId,
         draftChannelRegex = draftChannelRegex,
         sampleKey = sampleKey,
-        draftKeyRegex = draftKeyRegex
+        draftKeyRegex = draftKeyRegex,
+        sampleCategory = sampleCategory,
+        draftCategoryRegex = draftCategoryRegex
     )
 
     suspend fun wakeSnoozedMatchingRule(rule: RegexRule): Int {
@@ -220,7 +224,13 @@ class NotificationEngine(
             if (listener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
                     listener.snoozedNotifications.map {
-                        SnoozedNotificationItem(it.key, it.packageName, NotificationClassifier.extractShortId(it.key), 0L)
+                        SnoozedNotificationItem(
+                            key = it.key,
+                            packageName = it.packageName,
+                            shortId = NotificationClassifier.extractShortId(it.key),
+                            untilMillis = 0L,
+                            category = it.notification?.category.orEmpty()
+                        )
                     }
                 }.getOrDefault(emptyList())
             } else {
@@ -235,7 +245,8 @@ class NotificationEngine(
                 item.copy(
                     title = item.title.ifBlank { snap.title },
                     text = item.text.ifBlank { snap.text },
-                    channelId = item.channelId.ifBlank { snap.channelId }
+                    channelId = item.channelId.ifBlank { snap.channelId },
+                    category = item.category.ifBlank { snap.category }
                 )
             } else {
                 item

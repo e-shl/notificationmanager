@@ -384,7 +384,12 @@ fun SnoozeRegistryScreen(
                         }
                         val matchedRule = snoozeRules.getOrNull(matchedRuleIdx)
 
-                        if (item.untilMillis > 0L || matchedRule != null || item.channelId.isNotBlank()) {
+                        val hasCategory = item.category.isNotBlank() &&
+                            item.category != "\u2014" &&
+                            item.category != "-" &&
+                            item.category.lowercase() != "none"
+
+                        if (item.untilMillis > 0L || matchedRule != null || item.channelId.isNotBlank() || hasCategory) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -393,6 +398,13 @@ fun SnoozeRegistryScreen(
                                     MicroChip(
                                         text = stringResource(R.string.label_channel_fmt, item.channelId),
                                         accentColor = MaterialTheme.colorScheme.secondary,
+                                        monospace = true
+                                    )
+                                }
+                                if (hasCategory) {
+                                    MicroChip(
+                                        text = stringResource(R.string.label_category_fmt, item.category),
+                                        accentColor = MaterialTheme.colorScheme.tertiary,
                                         monospace = true
                                     )
                                 }
@@ -469,6 +481,7 @@ fun SnoozeRegistryScreen(
                                         text = item.text,
                                         channelId = item.channelId,
                                         key = item.key,
+                                        category = item.category.takeIf { hasCategory }.orEmpty(),
                                         defaultAction = RuleAction.SNOOZE_100Y
                                     )
                                 )

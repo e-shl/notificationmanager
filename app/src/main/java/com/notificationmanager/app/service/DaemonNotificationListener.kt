@@ -123,7 +123,7 @@ class DaemonNotificationListener : NotificationListenerService() {
 
         if (isTest && handleTestDraft(sbn.key, effectivePkg, shortId, prefix, fullText, extras)) return
 
-        when (val outcome = RuleEvaluator.matchAgainstRules(repository.getRules(), effectivePkg, title, text, channelId, sbn.key)) {
+        when (val outcome = RuleEvaluator.matchAgainstRules(repository.getRules(), effectivePkg, title, text, channelId, sbn.key, notif.category.orEmpty())) {
             is com.notificationmanager.app.engine.RuleMatchOutcome.AllowedByWhite -> {
                 if (!isTest) repository.updateHistoryStatus(sbn.key, "ALLOWED")
                 if (isTest) {

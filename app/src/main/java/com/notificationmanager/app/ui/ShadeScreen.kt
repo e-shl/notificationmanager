@@ -264,8 +264,8 @@ fun ShadeScreen(
                                 refresh()
                             }
                         },
-                        onRegexClick = { t, b, ch, k ->
-                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), RuleAction.SNOOZE_100Y))
+                        onRegexClick = { t, b, ch, k, cat ->
+                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), cat.orEmpty(), RuleAction.SNOOZE_100Y))
                         },
                         onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
                     )
@@ -312,8 +312,8 @@ fun ShadeScreen(
                                 refresh()
                             }
                         },
-                        onRegexClick = { t, b, ch, k ->
-                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), RuleAction.DISMISS))
+                        onRegexClick = { t, b, ch, k, cat ->
+                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), cat.orEmpty(), RuleAction.DISMISS))
                         },
                         onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
                     )
@@ -334,7 +334,7 @@ private fun AppSpoilerGroup(
     onToggle: () -> Unit,
     onSnoozeAllClick: () -> Unit,
     onSnoozeClick: (ActiveNotificationItem) -> Unit,
-    onRegexClick: (String?, String?, String?, String?) -> Unit,
+    onRegexClick: (String?, String?, String?, String?, String?) -> Unit,
     onRemoveHistoryClick: (ActiveNotificationItem) -> Unit
 ) {
     ElevatedCard(
@@ -413,7 +413,7 @@ private fun AppSpoilerGroup(
                         }
                     } else if (!isSafeGroup) {
                         FilledTonalButton(
-                            onClick = { onRegexClick(null, null, null, null) },
+                            onClick = { onRegexClick(null, null, null, null, null) },
                             shape = DesignTokens.ButtonShape,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
@@ -438,7 +438,8 @@ private fun AppSpoilerGroup(
                                 val b = item.text.takeIf { !it.startsWith("(") }.orEmpty().ifBlank { null }
                                 val ch = item.channelId.ifBlank { null }
                                 val k = item.key.ifBlank { null }
-                                onRegexClick(t, b, ch, k)
+                                val cat = item.category.takeIf { it.isNotBlank() && it != "\u2014" && it != "-" && it.lowercase() != "none" }
+                                onRegexClick(t, b, ch, k, cat)
                             },
                             onRemoveHistoryClick = { onRemoveHistoryClick(item) }
                         )

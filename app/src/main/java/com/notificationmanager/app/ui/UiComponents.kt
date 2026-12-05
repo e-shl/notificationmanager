@@ -582,6 +582,14 @@ fun NotificationPassportCard(
                         }
                         MicroChip(text = chipText, accentColor = chipColor, monospace = true)
                     }
+                    val hasCategory = item.category.isNotBlank() && item.category != "\u2014" && item.category != "-" && item.category.lowercase() != "none"
+                    if (hasCategory) {
+                        MicroChip(
+                            text = stringResource(R.string.label_category_fmt, item.category),
+                            accentColor = MaterialTheme.colorScheme.tertiary,
+                            monospace = true
+                        )
+                    }
                     if (!isSafe && !item.isOnlyInHistory) MicroChip(text = "Snooze ⚠", accentColor = DesignTokens.StatusWarning)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -607,7 +615,7 @@ fun NotificationPassportCard(
             }
             AnimatedVisibility(visible = showRawKey) {
                 Surface(shape = DesignTokens.ChipShape, color = MaterialTheme.colorScheme.surface) {
-                    Text(stringResource(R.string.label_key_category_fmt, item.key, item.category), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                    Text(stringResource(R.string.label_key_fmt, item.key), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

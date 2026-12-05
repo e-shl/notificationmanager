@@ -57,7 +57,8 @@ data class SnoozedNotificationItem(
     val untilMillis: Long,
     val title: String = "",
     val text: String = "",
-    val channelId: String = ""
+    val channelId: String = "",
+    val category: String = ""
 )
 
 data class RuleDraftSeed(
@@ -66,6 +67,7 @@ data class RuleDraftSeed(
     val text: String = "",
     val channelId: String = "",
     val key: String = "",
+    val category: String = "",
     val defaultAction: RuleAction = RuleAction.DISMISS
 )
 
@@ -81,7 +83,8 @@ data class RegexRule(
     val textRegex: String = "",
     val combineMode: CombineMode = CombineMode.AND,
     val channelIdRegex: String = "",
-    val keyRegex: String = ""
+    val keyRegex: String = "",
+    val categoryRegex: String = ""
 ) {
     private fun matchToken(pattern: String, target: String): String? {
         if (pattern.isBlank() || target.isBlank()) return null
@@ -100,18 +103,26 @@ data class RegexRule(
         return matchToken(keyRegex, notifKey) != null
     }
 
+    fun matchesCategory(category: String): Boolean {
+        if (categoryRegex.isBlank()) return true
+        if (category.isBlank() || category == "none" || category == "-" || category == "\u2014") return false
+        return matchToken(categoryRegex, category) != null
+    }
+
     fun findWhiteMatch(title: String, text: String): String? {
         if (whiteListRegex.isBlank()) return null
         val full = "$title $text".trim()
         return matchToken(whiteListRegex, full)
     }
 
-    fun findBlockedMatch(title: String, text: String, channelId: String = "", notifKey: String = ""): String? {
+    fun findBlockedMatch(title: String, text: String, channelId: String = "", notifKey: String = "", category: String = ""): String? {
         if (!matchesChannel(channelId)) return null
         if (!matchesKey(notifKey)) return null
+        if (!matchesCategory(category)) return null
         val extraToken = when {
             keyRegex.isNotBlank() -> "key:$notifKey"
             channelIdRegex.isNotBlank() -> "ch:$channelId"
+            categoryRegex.isNotBlank() -> "cat:$category"
             else -> null
         }
         return if (useSingleField) {

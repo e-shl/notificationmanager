@@ -76,7 +76,8 @@ class AppRepository(context: Context) {
                     textRegex = obj.optString("textRegex", ""),
                     combineMode = combineMode,
                     channelIdRegex = obj.optString("channelIdRegex", ""),
-                    keyRegex = obj.optString("keyRegex", "")
+                    keyRegex = obj.optString("keyRegex", ""),
+                    categoryRegex = obj.optString("categoryRegex", "")
                 )
             )
         }
@@ -100,6 +101,7 @@ class AppRepository(context: Context) {
                     put("combineMode", rule.combineMode.name)
                     put("channelIdRegex", rule.channelIdRegex)
                     put("keyRegex", rule.keyRegex)
+                    put("categoryRegex", rule.categoryRegex)
                 }
             )
         }

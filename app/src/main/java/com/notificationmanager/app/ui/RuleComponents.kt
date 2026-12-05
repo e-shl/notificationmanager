@@ -113,6 +113,8 @@ fun RuleFieldsSection(
     onClearChannelRegex: (() -> Unit)? = null,
     keyRegex: String = "",
     onClearKeyRegex: (() -> Unit)? = null,
+    categoryRegex: String = "",
+    onClearCategoryRegex: (() -> Unit)? = null,
     isWhitelistFocused: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,6 +144,21 @@ fun RuleFieldsSection(
                     )
                 },
                 trailingIcon = if (onClearKeyRegex != null) {
+                    { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                } else null
+            )
+        }
+        if (categoryRegex.isNotBlank()) {
+            InputChip(
+                selected = true,
+                onClick = { onClearCategoryRegex?.invoke() },
+                label = {
+                    Text(
+                        text = stringResource(R.string.category_filter_chip, categoryRegex),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
+                trailingIcon = if (onClearCategoryRegex != null) {
                     { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
                 } else null
             )

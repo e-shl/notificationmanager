@@ -174,7 +174,8 @@ class BackupManager(private val repository: AppRepository) {
             a.textRegex == b.textRegex &&
             a.combineMode == b.combineMode &&
             a.channelIdRegex == b.channelIdRegex &&
-            a.keyRegex == b.keyRegex
+            a.keyRegex == b.keyRegex &&
+            a.categoryRegex == b.categoryRegex
 
     private fun ruleToJson(rule: RegexRule): JSONObject = JSONObject().apply {
         put("id", rule.id)
@@ -189,6 +190,7 @@ class BackupManager(private val repository: AppRepository) {
         put("combineMode", rule.combineMode.name)
         put("channelIdRegex", rule.channelIdRegex)
         put("keyRegex", rule.keyRegex)
+        put("categoryRegex", rule.categoryRegex)
     }
 
     private fun jsonToRule(obj: JSONObject): RegexRule {
@@ -210,7 +212,8 @@ class BackupManager(private val repository: AppRepository) {
             textRegex = obj.optString("textRegex", ""),
             combineMode = combineMode,
             channelIdRegex = obj.optString("channelIdRegex", ""),
-            keyRegex = obj.optString("keyRegex", "")
+            keyRegex = obj.optString("keyRegex", ""),
+            categoryRegex = obj.optString("categoryRegex", "")
         )
     }
 }

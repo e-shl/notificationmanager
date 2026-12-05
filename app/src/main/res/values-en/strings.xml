@@ -183,4 +183,7 @@
     <string name="label_channel_fmt">Channel: %1$s</string>
     <string name="label_key_fmt">Key: %1$s</string>
     <string name="label_key_category_fmt">Key: %1$s | Category: %2$s</string>
+    <string name="label_category_fmt">Category: %1$s</string>
+    <string name="preset_category">Category: %1$s</string>
+    <string name="category_filter_chip">Category: %1$s</string>
 </resources>

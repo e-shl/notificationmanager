@@ -116,6 +116,7 @@ fun FiltersScreen(
     var textRegexInput by remember { mutableStateOf(tfv("")) }
     var channelRegexInput by remember { mutableStateOf("") }
     var keyRegexInput by remember { mutableStateOf("") }
+    var categoryRegexInput by remember { mutableStateOf("") }
     var combineMode by remember { mutableStateOf(CombineMode.AND) }
     var ruleAction by remember { mutableStateOf(draftSeed?.defaultAction ?: RuleAction.DISMISS) }
     var sandboxTitle by remember { mutableStateOf("") }
@@ -211,6 +212,7 @@ fun FiltersScreen(
             sandboxTitle = cleanTitle
             sandboxText = cleanText
             keyRegexInput = ""
+            categoryRegexInput = ""
             channelRegexInput = if (cleanTitle.isBlank() && cleanText.isBlank() && cleanChannel.isNotBlank()) {
                 toSmartRegex(cleanChannel)
             } else {
@@ -233,7 +235,7 @@ fun FiltersScreen(
 
     val previewResult = remember(
         sandboxTitle, sandboxText, pkgInput, whiteInput.text,
-        useSingleField, blackInput.text, titleRegexInput.text, textRegexInput.text, combineMode, channelRegexInput, keyRegexInput, activeSeed, rules
+        useSingleField, blackInput.text, titleRegexInput.text, textRegexInput.text, combineMode, channelRegexInput, keyRegexInput, categoryRegexInput, activeSeed, rules
     ) {
         engine.evaluateRegexPreview(
             sampleTitle = sandboxTitle,
@@ -248,7 +250,9 @@ fun FiltersScreen(
             sampleChannelId = activeSeed?.channelId.orEmpty(),
             draftChannelRegex = channelRegexInput,
             sampleKey = activeSeed?.key.orEmpty(),
-            draftKeyRegex = keyRegexInput
+            draftKeyRegex = keyRegexInput,
+            sampleCategory = activeSeed?.category.orEmpty(),
+            draftCategoryRegex = categoryRegexInput
         )
     }
 
@@ -333,6 +337,10 @@ fun FiltersScreen(
                         val seedKeyRx = remember(seed) {
                             seed.key.trim().replace(Regex("""([\\.*+?^$()|\[\]{}])""")) { """\${it.value}""" }
                         }
+                        val seedCategoryRx = remember(seed) {
+                            val cleanCat = seed.category.takeIf { it.isNotBlank() && it != "\u2014" && it != "-" && it.lowercase() != "none" }.orEmpty()
+                            toSmartRegex(cleanCat.take(80))
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = stringResource(R.string.preset_criteria_header),
@@ -365,6 +373,14 @@ fun FiltersScreen(
                                         selected = keySelected,
                                         onClick = { keyRegexInput = if (keySelected) "" else seedKeyRx },
                                         label = { Text(stringResource(R.string.preset_key, seed.key), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                }
+                                if (seedCategoryRx.isNotBlank()) {
+                                    val catSelected = categoryRegexInput == seedCategoryRx
+                                    FilterChip(
+                                        selected = catSelected,
+                                        onClick = { categoryRegexInput = if (catSelected) "" else seedCategoryRx },
+                                        label = { Text(stringResource(R.string.preset_category, seed.category), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                     )
                                 }
                                 if (seedTitleRx.isNotBlank()) {
@@ -436,10 +452,12 @@ fun FiltersScreen(
                         onClearChannelRegex = { channelRegexInput = "" },
                         keyRegex = keyRegexInput,
                         onClearKeyRegex = { keyRegexInput = "" },
+                        categoryRegex = categoryRegexInput,
+                        onClearCategoryRegex = { categoryRegexInput = "" },
                         isWhitelistFocused = isWhiteFocused
                     )
 
-                    val canAdd = channelRegexInput.isNotBlank() || keyRegexInput.isNotBlank() ||
+                    val canAdd = channelRegexInput.isNotBlank() || keyRegexInput.isNotBlank() || categoryRegexInput.isNotBlank() ||
                         (if (useSingleField) blackInput.text.isNotBlank() else (titleRegexInput.text.isNotBlank() || textRegexInput.text.isNotBlank()))
 
                     Button(
@@ -456,7 +474,8 @@ fun FiltersScreen(
                                     textRegex = textRegexInput.text.trim(),
                                     combineMode = combineMode,
                                     channelIdRegex = channelRegexInput.trim(),
-                                    keyRegex = keyRegexInput.trim()
+                                    keyRegex = keyRegexInput.trim(),
+                                    categoryRegex = categoryRegexInput.trim()
                                 )
                                 val existingDup = rules.firstOrNull { r ->
                                     r.packageName == candidate.packageName &&
@@ -468,7 +487,8 @@ fun FiltersScreen(
                                         r.textRegex == candidate.textRegex &&
                                         r.combineMode == candidate.combineMode &&
                                         r.channelIdRegex == candidate.channelIdRegex &&
-                                        r.keyRegex == candidate.keyRegex
+                                        r.keyRegex == candidate.keyRegex &&
+                                        r.categoryRegex == candidate.categoryRegex
                                 }
                                 if (existingDup != null) {
                                     highlightedRuleId = existingDup.id
@@ -482,6 +502,7 @@ fun FiltersScreen(
                                     textRegexInput = tfv("")
                                     channelRegexInput = ""
                                     keyRegexInput = ""
+                                    categoryRegexInput = ""
                                 }
                             }
                         },
@@ -762,6 +783,7 @@ private fun EditableRuleCard(
     var editAction by remember(rule.id, rule.action) { mutableStateOf(rule.action) }
     var editChannel by remember(rule.id, rule.channelIdRegex) { mutableStateOf(rule.channelIdRegex) }
     var editKey by remember(rule.id, rule.keyRegex) { mutableStateOf(rule.keyRegex) }
+    var editCategory by remember(rule.id, rule.categoryRegex) { mutableStateOf(rule.categoryRegex) }
 
     val hasChanges = editPkg.trim() != rule.packageName ||
             editWhite.text.trim() != rule.whiteListRegex ||
@@ -772,9 +794,10 @@ private fun EditableRuleCard(
             editCombine != rule.combineMode ||
             editAction != rule.action ||
             editChannel.trim() != rule.channelIdRegex ||
-            editKey.trim() != rule.keyRegex
+            editKey.trim() != rule.keyRegex ||
+            editCategory.trim() != rule.categoryRegex
 
-    val canSave = editChannel.isNotBlank() || editKey.isNotBlank() ||
+    val canSave = editChannel.isNotBlank() || editKey.isNotBlank() || editCategory.isNotBlank() ||
         (if (editSingle) editBlack.text.isNotBlank() else (editTitle.text.isNotBlank() || editText.text.isNotBlank()))
 
     val groupAccent = if (!rule.enabled) {
@@ -891,6 +914,8 @@ private fun EditableRuleCard(
                 onClearChannelRegex = { editChannel = "" },
                 keyRegex = editKey,
                 onClearKeyRegex = { editKey = "" },
+                categoryRegex = editCategory,
+                onClearCategoryRegex = { editCategory = "" },
                 isWhitelistFocused = isEditWhiteFocused
             )
 
@@ -908,7 +933,8 @@ private fun EditableRuleCard(
                                 combineMode = editCombine,
                                 action = editAction,
                                 channelIdRegex = editChannel.trim(),
-                                keyRegex = editKey.trim()
+                                keyRegex = editKey.trim(),
+                                categoryRegex = editCategory.trim()
                             )
                         )
                     },

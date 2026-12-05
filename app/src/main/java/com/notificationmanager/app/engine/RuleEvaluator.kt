@@ -22,7 +22,8 @@ object RuleEvaluator {
         title: String,
         text: String,
         channelId: String = "",
-        notifKey: String = ""
+        notifKey: String = "",
+        category: String = ""
     ): RuleMatchOutcome {
         val fullText = "$title $text".trim()
         var dismissIndex = 0
@@ -42,7 +43,7 @@ object RuleEvaluator {
                 }
             }
 
-            val blockedToken = rule.findBlockedMatch(title, text, channelId, notifKey)
+            val blockedToken = rule.findBlockedMatch(title, text, channelId, notifKey, category)
             if (blockedToken != null) {
                 return RuleMatchOutcome.BlockedByRule(rule, groupNum, blockedToken)
             }
@@ -65,15 +66,18 @@ object RuleEvaluator {
         sampleChannelId: String = "",
         draftChannelRegex: String = "",
         sampleKey: String = "",
-        draftKeyRegex: String = ""
+        draftKeyRegex: String = "",
+        sampleCategory: String = "",
+        draftCategoryRegex: String = ""
     ): RegexPreviewResult {
         val cleanTitle = sampleTitle.trim()
         val cleanText = sampleText.trim()
         val cleanChannel = sampleChannelId.trim()
         val cleanKey = sampleKey.trim()
+        val cleanCategory = sampleCategory.trim()
         val combined = "$cleanTitle $cleanText".trim()
         val pkg = targetPackage.trim().ifEmpty { "*" }
-        if (combined.isEmpty() && cleanChannel.isEmpty() && draftChannelRegex.isBlank() && cleanKey.isEmpty() && draftKeyRegex.isBlank()) {
+        if (combined.isEmpty() && cleanChannel.isEmpty() && draftChannelRegex.isBlank() && cleanKey.isEmpty() && draftKeyRegex.isBlank() && cleanCategory.isEmpty() && draftCategoryRegex.isBlank()) {
             return RegexPreviewResult(
                 verdict = PreviewVerdict.PASSED_NO_MATCH,
                 matchedRuleIndex = null,
@@ -106,9 +110,10 @@ object RuleEvaluator {
             textRegex = draftTextRegex,
             combineMode = draftCombineMode,
             channelIdRegex = draftChannelRegex,
-            keyRegex = draftKeyRegex
+            keyRegex = draftKeyRegex,
+            categoryRegex = draftCategoryRegex
         )
-        val draftToken = draftRule.findBlockedMatch(cleanTitle, cleanText, cleanChannel, cleanKey)
+        val draftToken = draftRule.findBlockedMatch(cleanTitle, cleanText, cleanChannel, cleanKey, cleanCategory)
         if (draftToken != null) {
             return RegexPreviewResult(
                 verdict = PreviewVerdict.DELETED_BY_DRAFT,
@@ -118,7 +123,7 @@ object RuleEvaluator {
             )
         }
 
-        return when (val outcome = matchAgainstRules(rules, pkg, cleanTitle, cleanText, cleanChannel, cleanKey)) {
+        return when (val outcome = matchAgainstRules(rules, pkg, cleanTitle, cleanText, cleanChannel, cleanKey, cleanCategory)) {
             is RuleMatchOutcome.AllowedByWhite -> RegexPreviewResult(
                 verdict = PreviewVerdict.ALLOWED_BY_RULE_WHITE,
                 matchedRuleIndex = outcome.groupNumber,
