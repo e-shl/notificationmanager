@@ -7,12 +7,17 @@ import com.notificationmanager.app.model.SnoozedNotificationItem
 
 object DumpsysNotificationParser {
 
-    fun parseActive(dump: String, selfPackageName: String): List<ActiveNotificationItem> {
+    fun parseActive(
+        dump: String,
+        selfPackageName: String,
+        emptyTitleFallback: String = "",
+        emptyTextFallback: String = ""
+    ): List<ActiveNotificationItem> {
         if (dump.isBlank()) return emptyList()
         val result = mutableListOf<ActiveNotificationItem>()
         val records = dump.split("NotificationRecord(")
         for (block in records.drop(1)) {
-            val key = Regex("""key=([^\s\):]+)""").find(block)?.groupValues?.getOrNull(1)
+            val key = Regex("""key=([^\s\)]+)""").find(block)?.groupValues?.getOrNull(1)?.trimEnd(':')
             val pkg = key?.split("|")?.getOrNull(1)
             if (key != null && pkg != null && pkg != selfPackageName) {
                 val flagsLine = Regex("""flags=([^\n]+)""").find(block)?.groupValues?.getOrNull(1).orEmpty()
@@ -30,9 +35,22 @@ object DumpsysNotificationParser {
                 }
                 val title = getExtra("android.title").ifEmpty { getExtra("android.conversationTitle") }
                 val text = getExtra("android.text").ifEmpty { getExtra("android.bigText") }.ifEmpty { getExtra("android.subText") }
-                val rawChannel = Regex("""(?:mId|id)=([^\s,\}]+)""").find(block)?.groupValues?.getOrNull(1)?.trim('\'').orEmpty().ifEmpty { Regex("""(?:mChannelId|channelId)=([^\s,\}]+)""").find(block)?.groupValues?.getOrNull(1).orEmpty() }
+                val rawChannel = Regex("""(?:mId|id)=([^\s,\}]+)""").find(block)?.groupValues?.getOrNull(1)?.trim('\'').orEmpty()
+                    .ifEmpty { Regex("""(?:mChannelId|channelId)=([^\s,\}]+)""").find(block)?.groupValues?.getOrNull(1).orEmpty() }
                 if (category != Notification.CATEGORY_TRANSPORT && !block.contains("android.mediaSession")) {
-                    result.add(NotificationClassifier.classifyFromRaw(key, pkg, title, text, flags, category, rawChannel))
+                    result.add(
+                        NotificationClassifier.classifyFromRaw(
+                            key = key,
+                            packageName = pkg,
+                            title = title,
+                            text = text,
+                            flags = flags,
+                            category = category,
+                            channelId = rawChannel,
+                            emptyTitleFallback = emptyTitleFallback,
+                            emptyTextFallback = emptyTextFallback
+                        )
+                    )
                 }
             }
         }

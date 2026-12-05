@@ -1,60 +1,88 @@
 package com.notificationmanager.app.ui
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.notificationmanager.app.R
-import com.notificationmanager.app.data.PrefsRepository
-import com.notificationmanager.app.engine.HybridNotificationEngine
-import com.notificationmanager.app.model.*
-import com.notificationmanager.app.service.DaemonNotificationListener
-import rikka.shizuku.Shizuku
-import kotlinx.coroutines.delay
+import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.engine.NotificationEngine
+import com.notificationmanager.app.model.ActiveNotificationItem
+import com.notificationmanager.app.model.AppMeta
+import com.notificationmanager.app.model.NotificationClassifier
+import com.notificationmanager.app.model.RuleAction
+import com.notificationmanager.app.model.SuppressionGroup
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.UUID
 
 @Composable
 fun ShadeScreen(
-    engine: HybridNotificationEngine,
+    engine: NotificationEngine,
+    repository: AppRepository,
     onNavigateToRegex: (pkg: String, title: String?, text: String?, defaultAction: RuleAction) -> Unit,
     onOpenSettingsTab: () -> Unit,
     onOpenSnoozedTab: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var activeList by remember { mutableStateOf<List<ActiveNotificationItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var showHistoryOnly by remember { mutableStateOf(false) }
     var engineStatus by remember { mutableStateOf(engine.getEngineStatus()) }
     val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+    val historyEntries by repository.historyFlow.collectAsState()
+
+    val emptyTitle = stringResource(R.string.notif_empty_title)
+    val emptyText = stringResource(R.string.notif_empty_text)
 
     fun refresh() {
         scope.launch {
@@ -65,14 +93,35 @@ fun ShadeScreen(
         }
     }
 
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refresh()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val permVer by engine.permissionVersion.collectAsState()
     LaunchedEffect(permVer) { refresh() }
 
-    val safeGrouped = remember(activeList) {
-        activeList.filter { it.group == SuppressionGroup.SYS_SNOOZE }.groupBy { it.packageName }
+    val activeKeys = remember(activeList) { activeList.mapTo(HashSet()) { it.key } }
+    val historyOnlyItems = remember(historyEntries, activeKeys, emptyTitle, emptyText) {
+        historyEntries
+            .filter { it.key !in activeKeys }
+            .map { NotificationClassifier.classifyFromHistory(it, emptyTitle, emptyText) }
     }
-    val unsafeGrouped = remember(activeList) {
-        activeList.filter { it.group == SuppressionGroup.REGEX_CANCEL }.groupBy { it.packageName }
+
+    val displayedItems = remember(activeList, historyOnlyItems, showHistoryOnly) {
+        if (showHistoryOnly) activeList + historyOnlyItems else activeList
+    }
+
+    val safeGrouped = remember(displayedItems) {
+        displayedItems.filter { it.group == SuppressionGroup.SYS_SNOOZE }.groupBy { it.packageName }
+    }
+    val unsafeGrouped = remember(displayedItems) {
+        displayedItems.filter { it.group == SuppressionGroup.REGEX_CANCEL }.groupBy { it.packageName }
     }
 
     LazyColumn(
@@ -126,42 +175,42 @@ fun ShadeScreen(
         }
 
         item {
-            ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = DesignTokens.CardShape) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(DesignTokens.CardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (engineStatus.isShizukuReady) stringResource(R.string.shizuku_status_granted) else stringResource(R.string.shizuku_status_denied),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (engineStatus.isShizukuReady) DesignTokens.StatusSafe else DesignTokens.StatusDanger,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = {
-                            if (engineStatus.isShizukuReady) {
-                                val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                                if (launch != null) context.startActivity(launch)
-                            } else {
-                                val ping = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-                                if (ping) {
-                                    runCatching { Shizuku.requestPermission(1001) }
-                                } else {
-                                    val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                                    if (launch != null) context.startActivity(launch)
-                                    else runCatching { Shizuku.requestPermission(1001) }
-                                }
-                            }
-                        },
-                        shape = DesignTokens.ButtonShape,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 30.dp)
-                    ) {
+            ShizukuStatusCard(isShizukuReady = engineStatus.isShizukuReady)
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = showHistoryOnly,
+                    onClick = { showHistoryOnly = !showHistoryOnly },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
                         Text(
-                            text = if (engineStatus.isShizukuReady) stringResource(R.string.action_change) else stringResource(R.string.action_grant),
-                            style = MaterialTheme.typography.labelSmall
+                            text = stringResource(R.string.filter_history_only, historyOnlyItems.size),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                )
+                if (historyEntries.isNotEmpty()) {
+                    IconButton(
+                        onClick = { repository.clearHistory() },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteSweep,
+                            contentDescription = stringResource(R.string.action_clear_history),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -179,7 +228,7 @@ fun ShadeScreen(
             Text(
                 text = stringResource(R.string.shade_safe_header, totalSafe, engine.getSnoozePeriodText()),
                 style = MaterialTheme.typography.labelLarge,
-                color = DesignTokens.StatusSafe,
+                color = DesignTokens.StatusSleep,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -197,16 +246,18 @@ fun ShadeScreen(
                 item(key = "safe_$pkg") {
                     val spoilerKey = "safe_$pkg"
                     val isExpanded = expandedMap[spoilerKey] ?: (itemsForPkg.size == 1)
+                    val activeItemsForPkg = itemsForPkg.filterNot { it.isOnlyInHistory }
                     AppSpoilerGroup(
                         appMeta = engine.getAppMeta(pkg),
                         items = itemsForPkg,
+                        activeCount = activeItemsForPkg.size,
                         isSafeGroup = true,
                         isExpanded = isExpanded,
                         snoozeDurationText = engine.getSnoozePeriodText(),
                         onToggle = { expandedMap[spoilerKey] = !isExpanded },
                         onSnoozeAllClick = {
                             scope.launch {
-                                itemsForPkg.forEach { engine.snoozeForOneYear(it) }
+                                activeItemsForPkg.forEach { engine.snoozeForOneYear(it) }
                                 refresh()
                             }
                         },
@@ -216,7 +267,8 @@ fun ShadeScreen(
                                 refresh()
                             }
                         },
-                        onRegexClick = { t, b -> onNavigateToRegex(pkg, t, b, RuleAction.SNOOZE_100Y) }
+                        onRegexClick = { t, b -> onNavigateToRegex(pkg, t, b, RuleAction.SNOOZE_100Y) },
+                        onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
                     )
                 }
             }
@@ -249,6 +301,7 @@ fun ShadeScreen(
                     AppSpoilerGroup(
                         appMeta = engine.getAppMeta(pkg),
                         items = itemsForPkg,
+                        activeCount = itemsForPkg.count { !it.isOnlyInHistory },
                         isSafeGroup = false,
                         isExpanded = isExpanded,
                         snoozeDurationText = engine.getSnoozePeriodText(),
@@ -260,7 +313,8 @@ fun ShadeScreen(
                                 refresh()
                             }
                         },
-                        onRegexClick = { t, b -> onNavigateToRegex(pkg, t, b, RuleAction.DISMISS) }
+                        onRegexClick = { t, b -> onNavigateToRegex(pkg, t, b, RuleAction.DISMISS) },
+                        onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
                     )
                 }
             }
@@ -272,13 +326,15 @@ fun ShadeScreen(
 private fun AppSpoilerGroup(
     appMeta: AppMeta,
     items: List<ActiveNotificationItem>,
+    activeCount: Int,
     isSafeGroup: Boolean,
     isExpanded: Boolean,
     snoozeDurationText: String,
     onToggle: () -> Unit,
     onSnoozeAllClick: () -> Unit,
     onSnoozeClick: (ActiveNotificationItem) -> Unit,
-    onRegexClick: (String?, String?) -> Unit
+    onRegexClick: (String?, String?) -> Unit,
+    onRemoveHistoryClick: (ActiveNotificationItem) -> Unit
 ) {
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -317,7 +373,7 @@ private fun AppSpoilerGroup(
 
                 MicroChip(
                     text = "${items.size}",
-                    accentColor = if (isSafeGroup) DesignTokens.StatusSafe else DesignTokens.StatusWarning
+                    accentColor = if (isSafeGroup) DesignTokens.StatusSleep else DesignTokens.StatusWarning
                 )
 
                 Icon(
@@ -340,7 +396,7 @@ private fun AppSpoilerGroup(
                 ) {
                     HorizontalDivider()
 
-                    if (isSafeGroup && items.size > 1) {
+                    if (isSafeGroup && activeCount > 1) {
                         Button(
                             onClick = onSnoozeAllClick,
                             shape = DesignTokens.ButtonShape,
@@ -350,7 +406,7 @@ private fun AppSpoilerGroup(
                             Icon(Icons.Default.Snooze, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.snooze_all_app, items.size),
+                                text = stringResource(R.string.snooze_all_app, activeCount),
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -380,7 +436,8 @@ private fun AppSpoilerGroup(
                                 val t = item.title.takeIf { !it.startsWith("(") }.orEmpty().ifBlank { null }
                                 val b = item.text.takeIf { !it.startsWith("(") }.orEmpty().ifBlank { null }
                                 onRegexClick(t, b)
-                            }
+                            },
+                            onRemoveHistoryClick = { onRemoveHistoryClick(item) }
                         )
                     }
                 }

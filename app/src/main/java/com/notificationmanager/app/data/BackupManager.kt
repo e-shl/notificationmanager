@@ -4,78 +4,46 @@ import com.notificationmanager.app.model.ActiveNotificationItem
 import com.notificationmanager.app.model.CombineMode
 import com.notificationmanager.app.model.RegexRule
 import com.notificationmanager.app.model.RuleAction
-import com.notificationmanager.app.model.RuleImportResult
 import com.notificationmanager.app.model.SnoozedBackupEntry
 import com.notificationmanager.app.model.SnoozedNotificationItem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-class BackupManager(private val repository: PrefsRepository) {
+data class UnifiedImportResult(
+    val rulesImported: Int,
+    val rulesSkippedDuplicates: Int,
+    val snoozedEntries: List<SnoozedBackupEntry>
+)
 
-    fun exportRulesJson(): String {
-        val rules = repository.getRules()
-        val array = JSONArray()
-        rules.forEach { rule ->
-            array.put(ruleToJson(rule))
-        }
-        return JSONObject().apply {
-            put("app", "NotificationManager")
-            put("type", "rules_backup")
-            put("schemaVersion", 1)
-            put("exportedAt", System.currentTimeMillis())
-            put("rules", array)
-        }.toString(2)
-    }
+class BackupManager(private val repository: AppRepository) {
 
-    fun importRulesJson(rawJson: String): RuleImportResult {
-        val trimmed = rawJson.trim()
-        val rulesArray = if (trimmed.startsWith("[")) {
-            JSONArray(trimmed)
-        } else {
-            val root = JSONObject(trimmed)
-            root.getJSONArray("rules")
-        }
-
-        val current = repository.getRules().toMutableList()
-        var imported = 0
-        var skipped = 0
-
-        for (i in 0 until rulesArray.length()) {
-            val obj = rulesArray.getJSONObject(i)
-            val parsed = jsonToRule(obj)
-            val isDuplicate = current.any { existing -> isSameRuleSignature(existing, parsed) }
-            if (isDuplicate) {
-                skipped++
-            } else {
-                current.add(parsed.copy(id = UUID.randomUUID().toString()))
-                imported++
-            }
-        }
-        if (imported > 0) {
-            repository.saveRules(current)
-        }
-        return RuleImportResult(imported = imported, skippedDuplicates = skipped)
-    }
-
-    fun exportSnoozedJson(
+    fun exportUnifiedJson(
         snoozedList: List<SnoozedNotificationItem>,
         activeList: List<ActiveNotificationItem>
     ): String {
-        val snoozeRules = repository.getRules().filter { it.action == RuleAction.SNOOZE_100Y }
+        val rules = repository.getRules()
+        val rulesArray = JSONArray()
+        rules.forEach { rule -> rulesArray.put(ruleToJson(rule)) }
+
+        val snoozeRules = rules.filter { it.action == RuleAction.SNOOZE_100Y }
         val activeByKey = activeList.associateBy { it.key }
-        val array = JSONArray()
+        val historyByKey = repository.getHistory().associateBy { it.key }
+        val snoozedArray = JSONArray()
 
         snoozedList.forEach { item ->
             val snap = activeByKey[item.key]
-            val title = snap?.title?.takeIf { !it.startsWith("(") }.orEmpty()
-            val text = snap?.text?.takeIf { !it.startsWith("(") }.orEmpty()
+            val hist = historyByKey[item.key]
+            val title = snap?.title?.takeIf { !it.startsWith("(") }
+                ?: hist?.title.orEmpty()
+            val text = snap?.text?.takeIf { !it.startsWith("(") }
+                ?: hist?.text.orEmpty()
             val matchedRule = snoozeRules.firstOrNull { rule ->
                 (rule.packageName == "*" || rule.packageName == item.packageName) &&
                     rule.findBlockedMatch(title, text) != null
             } ?: snoozeRules.firstOrNull { it.packageName == item.packageName }
 
-            array.put(
+            snoozedArray.put(
                 JSONObject().apply {
                     put("key", item.key)
                     put("packageName", item.packageName)
@@ -88,30 +56,69 @@ class BackupManager(private val repository: PrefsRepository) {
 
         return JSONObject().apply {
             put("app", "NotificationManager")
-            put("type", "snoozed_backup")
-            put("schemaVersion", 1)
+            put("type", "full_backup")
+            put("schemaVersion", 2)
             put("exportedAt", System.currentTimeMillis())
-            put("snoozed", array)
+            put("rules", rulesArray)
+            put("snoozed", snoozedArray)
         }.toString(2)
     }
 
-    fun parseSnoozedBackup(rawJson: String): List<SnoozedBackupEntry> {
-        val root = JSONObject(rawJson.trim())
-        val array = root.getJSONArray("snoozed")
-        val result = mutableListOf<SnoozedBackupEntry>()
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            result.add(
-                SnoozedBackupEntry(
-                    key = obj.optString("key", ""),
-                    packageName = obj.getString("packageName"),
-                    title = obj.optString("title", ""),
-                    text = obj.optString("text", ""),
-                    linkedRuleId = obj.optString("linkedRuleId", "").ifBlank { null }
-                )
-            )
+    fun importUnifiedJson(rawJson: String): UnifiedImportResult {
+        val trimmed = rawJson.trim()
+        val rulesArray: JSONArray?
+        val snoozedArray: JSONArray?
+
+        if (trimmed.startsWith("[")) {
+            rulesArray = JSONArray(trimmed)
+            snoozedArray = null
+        } else {
+            val root = JSONObject(trimmed)
+            rulesArray = root.optJSONArray("rules")
+            snoozedArray = root.optJSONArray("snoozed")
         }
-        return result
+
+        var imported = 0
+        var skipped = 0
+        if (rulesArray != null) {
+            val current = repository.getRules().toMutableList()
+            for (i in 0 until rulesArray.length()) {
+                val obj = rulesArray.getJSONObject(i)
+                val parsed = jsonToRule(obj)
+                val isDuplicate = current.any { existing -> isSameRuleSignature(existing, parsed) }
+                if (isDuplicate) {
+                    skipped++
+                } else {
+                    current.add(parsed.copy(id = UUID.randomUUID().toString()))
+                    imported++
+                }
+            }
+            if (imported > 0) {
+                repository.saveRules(current)
+            }
+        }
+
+        val snoozedResult = mutableListOf<SnoozedBackupEntry>()
+        if (snoozedArray != null) {
+            for (i in 0 until snoozedArray.length()) {
+                val obj = snoozedArray.getJSONObject(i)
+                snoozedResult.add(
+                    SnoozedBackupEntry(
+                        key = obj.optString("key", ""),
+                        packageName = obj.getString("packageName"),
+                        title = obj.optString("title", ""),
+                        text = obj.optString("text", ""),
+                        linkedRuleId = obj.optString("linkedRuleId", "").ifBlank { null }
+                    )
+                )
+            }
+        }
+
+        return UnifiedImportResult(
+            rulesImported = imported,
+            rulesSkippedDuplicates = skipped,
+            snoozedEntries = snoozedResult
+        )
     }
 
     fun findMatchingSnoozeRule(entry: SnoozedBackupEntry): RegexRule? {
@@ -149,7 +156,7 @@ class BackupManager(private val repository: PrefsRepository) {
         rule.blackListRegex.isBlank() && rule.titleRegex.isBlank() && rule.textRegex.isBlank()
 
     private fun escapeRegex(raw: String): String =
-        raw.trim().replace(Regex("""([\\.*+?^$()|\[\]{}])"""), """\$1""")
+        raw.trim().replace(Regex("""([\\.*+?^$()|\[\]{}])""")) { """\${it.value}""" }
 
     private fun isSameRuleSignature(a: RegexRule, b: RegexRule): Boolean =
         a.packageName == b.packageName &&

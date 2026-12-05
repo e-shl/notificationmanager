@@ -13,12 +13,50 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.KeyOff
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.NotificationsPaused
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,8 +71,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.notificationmanager.app.R
-import com.notificationmanager.app.model.*
-import rikka.shizuku.Shizuku
+import com.notificationmanager.app.model.ActiveNotificationItem
+import com.notificationmanager.app.model.EngineStatus
+import com.notificationmanager.app.model.SuppressionGroup
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 object DesignTokens {
     val ScreenPadding = 16.dp
@@ -44,10 +86,11 @@ object DesignTokens {
     val ButtonShape = RoundedCornerShape(10.dp)
     val ChipShape = RoundedCornerShape(6.dp)
 
-    val StatusSafe = Color(0xFF4CAF50)
-    val StatusWarning = Color(0xFFFFA726)
-    val StatusDanger = Color(0xFFEF5350)
-    val StatusInfo = Color(0xFF42A5F5)
+    val StatusSafe = EmeraldPalette.StatusSafe
+    val StatusWarning = EmeraldPalette.StatusWarning
+    val StatusDanger = EmeraldPalette.StatusDanger
+    val StatusInfo = EmeraldPalette.StatusInfo
+    val StatusSleep = EmeraldPalette.StatusSleep
 }
 
 @Composable
@@ -282,12 +325,22 @@ fun NotificationPassportCard(
     item: ActiveNotificationItem,
     snoozeDurationText: String,
     onSnoozeClick: () -> Unit,
-    onRegexClick: () -> Unit
+    onRegexClick: () -> Unit,
+    onRemoveHistoryClick: (() -> Unit)? = null
 ) {
     val isSafe = item.group == SuppressionGroup.SYS_SNOOZE
-    val borderAccent = if (isSafe) DesignTokens.StatusSafe else DesignTokens.StatusWarning
+    val borderAccent = when {
+        item.isOnlyInHistory -> MaterialTheme.colorScheme.outline
+        isSafe -> DesignTokens.StatusSleep
+        else -> DesignTokens.StatusWarning
+    }
     var showRawKey by remember(item.key) { mutableStateOf(false) }
     var showForceSnoozeDialog by remember(item.key) { mutableStateOf(false) }
+    val timeText = remember(item.timestamp) {
+        if (item.timestamp > 0L) {
+            SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(item.timestamp))
+        } else ""
+    }
 
     if (showForceSnoozeDialog) {
         AlertDialog(
@@ -312,26 +365,56 @@ fun NotificationPassportCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = DesignTokens.CardShape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.45f))
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (item.isOnlyInHistory) 0.42f else 0.72f),
+        border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.65f))
     ) {
         Column(modifier = Modifier.padding(DesignTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     MicroChip(text = "#$number • ID:${item.shortId}", accentColor = DesignTokens.StatusInfo, monospace = true)
+                    if (item.isOnlyInHistory) {
+                        MicroChip(
+                            text = stringResource(R.string.badge_history_only),
+                            accentColor = MaterialTheme.colorScheme.tertiary
+                        )
+                        if (timeText.isNotEmpty()) {
+                            MicroChip(
+                                text = timeText,
+                                accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                monospace = true
+                            )
+                        }
+                    }
                     item.flagChips.forEach { flag ->
                         val chipColor = when {
                             flag.startsWith("ch:") -> MaterialTheme.colorScheme.secondary
-                            flag == "SYS_UI" || flag == "SYS_DND" -> DesignTokens.StatusInfo
+                            flag == "SYS_UI" || flag == "SYS_DND" -> DesignTokens.StatusSleep
                             flag == "NONE" -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> DesignTokens.StatusSafe
+                            else -> DesignTokens.StatusSleep
                         }
                         MicroChip(text = flag, accentColor = chipColor, monospace = true)
                     }
-                    if (!isSafe) MicroChip(text = "Snooze ⚠", accentColor = DesignTokens.StatusWarning)
+                    if (!isSafe && !item.isOnlyInHistory) MicroChip(text = "Snooze ⚠", accentColor = DesignTokens.StatusWarning)
                 }
-                IconButton(onClick = { showRawKey = !showRawKey }, modifier = Modifier.size(26.dp)) {
-                    Icon(if (showRawKey) Icons.Default.KeyOff else Icons.Default.Key, contentDescription = stringResource(R.string.action_show_raw_key), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showRawKey = !showRawKey }, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            if (showRawKey) Icons.Default.KeyOff else Icons.Default.Key,
+                            contentDescription = stringResource(R.string.action_show_raw_key),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (item.isOnlyInHistory && onRemoveHistoryClick != null) {
+                        IconButton(onClick = onRemoveHistoryClick, modifier = Modifier.size(26.dp)) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = stringResource(R.string.action_remove_history_item),
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
             AnimatedVisibility(visible = showRawKey) {
@@ -343,7 +426,24 @@ fun NotificationPassportCard(
                 Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(item.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
-            if (isSafe) {
+
+            if (item.isOnlyInHistory) {
+                FilledTonalButton(
+                    onClick = onRegexClick,
+                    shape = DesignTokens.ButtonShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                ) {
+                    Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.to_rule_builder),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else if (isSafe) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -428,3 +528,4 @@ fun NotificationPassportCard(
         }
     }
 }
+

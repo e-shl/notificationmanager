@@ -1,64 +1,89 @@
 package com.notificationmanager.app.ui
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AlarmOff
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import android.widget.Toast
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.notificationmanager.app.R
 import com.notificationmanager.app.data.BackupManager
-import com.notificationmanager.app.data.PrefsRepository
-import com.notificationmanager.app.engine.HybridNotificationEngine
-import com.notificationmanager.app.model.*
-import com.notificationmanager.app.service.DaemonNotificationListener
-import rikka.shizuku.Shizuku
-import kotlinx.coroutines.delay
+import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.engine.NotificationEngine
+import com.notificationmanager.app.engine.NotificationListenerEntry
+import com.notificationmanager.app.model.RuleAction
+import com.notificationmanager.app.model.SnoozedBackupEntry
+import com.notificationmanager.app.model.SnoozedNotificationItem
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 @Composable
 fun SnoozeRegistryScreen(
-    engine: HybridNotificationEngine,
-    repository: PrefsRepository,
+    engine: NotificationEngine,
+    repository: AppRepository,
     onOpenSettingsTab: () -> Unit,
     onOpenShadeTab: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val backupManager = remember(repository) { BackupManager(repository) }
     val scope = rememberCoroutineScope()
     var snoozedList by remember { mutableStateOf<List<SnoozedNotificationItem>>(emptyList()) }
-    var thirdPartyListeners by remember { mutableStateOf<List<String>>(emptyList()) }
+    var allListeners by remember { mutableStateOf<List<NotificationListenerEntry>>(emptyList()) }
+    var showSystemListeners by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var engineStatus by remember { mutableStateOf(engine.getEngineStatus()) }
 
@@ -73,29 +98,46 @@ fun SnoozeRegistryScreen(
         scope.launch {
             isLoading = true
             engineStatus = engine.getEngineStatus()
-            thirdPartyListeners = engine.getThirdPartyNotificationListeners()
+            allListeners = engine.getAllNotificationListeners()
             snoozedList = engine.getSnoozedNotifications()
             isLoading = false
         }
     }
 
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refresh()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     fun processSnoozedRestore(rawJson: String) {
         scope.launch {
-            val entries = runCatching { backupManager.parseSnoozedBackup(rawJson) }.getOrNull()
-            if (entries == null) {
+            val result = runCatching { backupManager.importUnifiedJson(rawJson) }.getOrNull()
+            if (result == null) {
                 Toast.makeText(context, context.getString(R.string.backup_invalid_json), Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            if (result.rulesImported > 0 || result.rulesSkippedDuplicates > 0) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.backup_import_result, result.rulesImported, result.rulesSkippedDuplicates),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
             val activeNow = engine.getActiveNotifications()
             val missing = mutableListOf<SnoozedBackupEntry>()
-            for (entry in entries) {
+            for (entry in result.snoozedEntries) {
                 val rule = backupManager.findMatchingSnoozeRule(entry)
                 if (rule == null) {
                     missing.add(entry)
                 } else {
                     activeNow.filter {
                         it.packageName == entry.packageName &&
-                            (entry.title.isBlank() || it.title.contains(entry.title, ignoreCase = true))
+                                (entry.title.isBlank() || it.title.contains(entry.title, ignoreCase = true))
                     }.forEach { engine.snoozeForOneYear(it) }
                 }
             }
@@ -103,7 +145,9 @@ fun SnoozeRegistryScreen(
             if (missing.isNotEmpty()) {
                 pendingMissingQueue = missing
             } else {
-                Toast.makeText(context, context.getString(R.string.snooze_restore_done, 0), Toast.LENGTH_SHORT).show()
+                if (result.snoozedEntries.isNotEmpty()) {
+                    Toast.makeText(context, context.getString(R.string.snooze_restore_done, 0), Toast.LENGTH_SHORT).show()
+                }
                 refresh()
             }
         }
@@ -114,7 +158,7 @@ fun SnoozeRegistryScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val json = backupManager.exportSnoozedJson(snoozedList, engine.getActiveNotifications())
+                val json = backupManager.exportUnifiedJson(snoozedList, engine.getActiveNotifications())
                 runCatching {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
                     Toast.makeText(context, context.getString(R.string.backup_exported_ok), Toast.LENGTH_SHORT).show()
@@ -165,7 +209,7 @@ fun SnoozeRegistryScreen(
                         scope.launch {
                             engine.getActiveNotifications().filter {
                                 it.packageName == currentMissing.packageName &&
-                                    (currentMissing.title.isBlank() || it.title.contains(currentMissing.title, ignoreCase = true))
+                                        (currentMissing.title.isBlank() || it.title.contains(currentMissing.title, ignoreCase = true))
                             }.forEach { engine.snoozeForOneYear(it) }
                             val next = pendingMissingQueue.drop(1)
                             pendingMissingQueue = next
@@ -234,11 +278,11 @@ fun SnoozeRegistryScreen(
                         )
                     }
                     BackupOverflowMenu(
-                        onExportFile = { exportLauncher.launch("snoozed_backup.json") },
+                        onExportFile = { exportLauncher.launch("notification_manager_backup.json") },
                         onImportFile = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                         onCopyClipboard = {
                             scope.launch {
-                                val json = backupManager.exportSnoozedJson(snoozedList, engine.getActiveNotifications())
+                                val json = backupManager.exportUnifiedJson(snoozedList, engine.getActiveNotifications())
                                 clipboard.setText(AnnotatedString(json))
                                 Toast.makeText(context, context.getString(R.string.backup_copied_ok), Toast.LENGTH_SHORT).show()
                             }
@@ -257,46 +301,7 @@ fun SnoozeRegistryScreen(
         }
 
         item {
-            ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = DesignTokens.CardShape) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(DesignTokens.CardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (engineStatus.isShizukuReady) stringResource(R.string.shizuku_status_granted) else stringResource(R.string.shizuku_status_denied),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (engineStatus.isShizukuReady) DesignTokens.StatusSafe else DesignTokens.StatusDanger,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = {
-                            if (engineStatus.isShizukuReady) {
-                                val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                                if (launch != null) context.startActivity(launch)
-                            } else {
-                                val ping = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-                                if (ping) {
-                                    runCatching { Shizuku.requestPermission(1001) }
-                                } else {
-                                    val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                                    if (launch != null) context.startActivity(launch)
-                                    else runCatching { Shizuku.requestPermission(1001) }
-                                }
-                            }
-                        },
-                        shape = DesignTokens.ButtonShape,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 30.dp)
-                    ) {
-                        Text(
-                            text = if (engineStatus.isShizukuReady) stringResource(R.string.action_change) else stringResource(R.string.action_grant),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
-            }
+            ShizukuStatusCard(isShizukuReady = engineStatus.isShizukuReady)
         }
 
         if (isLoading) {
@@ -306,7 +311,10 @@ fun SnoozeRegistryScreen(
         }
 
         item {
-            val listenerAccent = if (thirdPartyListeners.isEmpty()) DesignTokens.StatusSafe else DesignTokens.StatusWarning
+            val userListeners = remember(allListeners) { allListeners.filter { !it.isSystem } }
+            val systemListeners = remember(allListeners) { allListeners.filter { it.isSystem } }
+            val listenerAccent = if (userListeners.isEmpty()) DesignTokens.StatusSafe else DesignTokens.StatusWarning
+            val systemColor = MaterialTheme.colorScheme.tertiary
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = DesignTokens.CardShape,
@@ -318,28 +326,60 @@ fun SnoozeRegistryScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Default.Radar, contentDescription = null, tint = listenerAccent, modifier = Modifier.size(18.dp))
                         Text(
-                            text = stringResource(R.string.third_party_listeners, thirdPartyListeners.size),
+                            text = stringResource(R.string.third_party_listeners, userListeners.size),
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (systemListeners.isNotEmpty()) {
+                            FilterChip(
+                                selected = showSystemListeners,
+                                onClick = { showSystemListeners = !showSystemListeners },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.toggle_system_listeners, systemListeners.size),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
                     }
-                    if (thirdPartyListeners.isEmpty()) {
+                    if (userListeners.isEmpty()) {
                         Text(
                             text = stringResource(R.string.third_party_listeners_empty),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        thirdPartyListeners.forEach { listener ->
+                        userListeners.forEach { listener ->
                             Text(
-                                text = "• $listener",
+                                text = "• ${listener.formatDisplay()}",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                color = DesignTokens.StatusWarning
+                            )
+                        }
+                    }
+                    if (showSystemListeners && systemListeners.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.system_listeners_sub, systemListeners.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = systemColor,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        systemListeners.forEach { listener ->
+                            Text(
+                                text = "• ${listener.formatDisplay()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = systemColor
                             )
                         }
                     }
@@ -351,7 +391,7 @@ fun SnoozeRegistryScreen(
             Text(
                 text = stringResource(R.string.snoozed_timeline_header, snoozedList.size),
                 style = MaterialTheme.typography.labelLarge,
-                color = DesignTokens.StatusInfo,
+                color = DesignTokens.StatusSleep,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -396,7 +436,7 @@ fun SnoozeRegistryScreen(
                             val isForced = remember(item.key) { engine.isForceSnoozedKey(item.key) }
                             MicroChip(
                                 text = stringResource(if (isForced) R.string.badge_force_sleeping else R.string.badge_sleeping),
-                                accentColor = if (isForced) DesignTokens.StatusWarning else DesignTokens.StatusInfo
+                                accentColor = if (isForced) DesignTokens.StatusWarning else DesignTokens.StatusSleep
                             )
                         }
 
@@ -413,8 +453,8 @@ fun SnoozeRegistryScreen(
                                 if (matchedRule != null) {
                                     Surface(
                                         shape = DesignTokens.ChipShape,
-                                        color = DesignTokens.StatusInfo.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, DesignTokens.StatusInfo.copy(alpha = 0.45f))
+                                        color = DesignTokens.StatusSleep.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, DesignTokens.StatusSleep.copy(alpha = 0.45f))
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -424,7 +464,7 @@ fun SnoozeRegistryScreen(
                                             Icon(
                                                 imageVector = Icons.Default.Shield,
                                                 contentDescription = null,
-                                                tint = DesignTokens.StatusInfo,
+                                                tint = DesignTokens.StatusSleep,
                                                 modifier = Modifier.size(13.dp)
                                             )
                                             Text(
@@ -432,7 +472,7 @@ fun SnoozeRegistryScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight.Bold,
-                                                color = DesignTokens.StatusInfo
+                                                color = DesignTokens.StatusSleep
                                             )
                                         }
                                     }
@@ -501,3 +541,4 @@ fun SnoozeRegistryScreen(
         }
     }
 }
+

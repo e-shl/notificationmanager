@@ -9,7 +9,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,8 +33,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.notificationmanager.app.R
 import com.notificationmanager.app.data.BackupManager
-import com.notificationmanager.app.data.PrefsRepository
-import com.notificationmanager.app.engine.HybridNotificationEngine
+import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.model.*
 import com.notificationmanager.app.service.DaemonNotificationListener
 import kotlinx.coroutines.delay
@@ -43,9 +42,9 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable
-fun DaemonAndAuditScreen(
-    engine: HybridNotificationEngine,
-    repository: PrefsRepository,
+fun FiltersScreen(
+    engine: NotificationEngine,
+    repository: AppRepository,
     preselectedPackage: String?,
     preselectedTitle: String?,
     preselectedText: String?,
@@ -73,6 +72,10 @@ fun DaemonAndAuditScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val rules by repository.rulesFlow.collectAsState()
+    val historyEntries by repository.historyFlow.collectAsState()
+    val hasTestInHistory = remember(historyEntries) {
+        historyEntries.any { it.key.contains("|${context.packageName}|") }
+    }
     var highlightedRuleId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(externalHighlightRuleId) {
         if (externalHighlightRuleId != null) highlightedRuleId = externalHighlightRuleId
@@ -114,16 +117,37 @@ fun DaemonAndAuditScreen(
     var sandboxText by remember { mutableStateOf("") }
 
     fun handleRuleImport(rawJson: String) {
-        val res = runCatching { backupManager.importRulesJson(rawJson) }.getOrNull()
-        if (res == null) {
-            Toast.makeText(context, context.getString(R.string.backup_invalid_json), Toast.LENGTH_SHORT).show()
-        } else {
-            DaemonNotificationListener.instance?.sweepActiveNotifications()
-            Toast.makeText(
-                context,
-                context.getString(R.string.backup_import_result, res.imported, res.skippedDuplicates),
-                Toast.LENGTH_SHORT
-            ).show()
+        testScope.launch {
+            val res = runCatching { backupManager.importUnifiedJson(rawJson) }.getOrNull()
+            if (res == null) {
+                Toast.makeText(context, context.getString(R.string.backup_invalid_json), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (res.rulesImported > 0 || res.rulesSkippedDuplicates > 0 || res.snoozedEntries.isEmpty()) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.backup_import_result, res.rulesImported, res.rulesSkippedDuplicates),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            if (res.rulesImported > 0) {
+                DaemonNotificationListener.instance?.sweepActiveNotifications()
+            }
+            if (res.snoozedEntries.isNotEmpty()) {
+                val activeNow = engine.getActiveNotifications()
+                var created = 0
+                for (entry in res.snoozedEntries) {
+                    val rule = backupManager.findMatchingSnoozeRule(entry) ?: run {
+                        created++
+                        backupManager.createRuleFromSnoozedEntry(entry)
+                    }
+                    activeNow.filter {
+                        it.packageName == entry.packageName &&
+                            (entry.title.isBlank() || it.title.contains(entry.title, ignoreCase = true))
+                    }.forEach { engine.snoozeForOneYear(it) }
+                }
+                Toast.makeText(context, context.getString(R.string.snooze_restore_done, created), Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -131,10 +155,12 @@ fun DaemonAndAuditScreen(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            val json = backupManager.exportRulesJson()
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                Toast.makeText(context, context.getString(R.string.backup_exported_ok), Toast.LENGTH_SHORT).show()
+            testScope.launch {
+                val json = backupManager.exportUnifiedJson(engine.getSnoozedNotifications(), engine.getActiveNotifications())
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                    Toast.makeText(context, context.getString(R.string.backup_exported_ok), Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -169,9 +195,15 @@ fun DaemonAndAuditScreen(
             sandboxTitle = cleanTitle
             sandboxText = cleanText
             if (cleanTitle.isNotBlank() || cleanText.isNotBlank()) {
+                fun toSmartRegex(raw: String): String {
+                    val escaped = raw.replace(Regex("""([\\.*+?^$()|\[\]{}])""")) { """\${it.value}""" }
+                    return escaped
+                        .replace(Regex("""\d+(?:[.,]\d+)?"""), Regex.escapeReplacement("""\d+([.,]\d+)?"""))
+                        .replace(Regex("""\s+"""), Regex.escapeReplacement("""\s+"""))
+                }
                 useSingleField = false
-                titleRegexInput = cleanTitle.replace(Regex("""([\\.*+?^$()|\[\]{}])"""), """\$1""")
-                textRegexInput = cleanText.replace(Regex("""([\\.*+?^$()|\[\]{}])"""), """\$1""")
+                titleRegexInput = toSmartRegex(cleanTitle)
+                textRegexInput = toSmartRegex(cleanText)
                 combineMode = CombineMode.AND
                 blackInput = ""
             } else {
@@ -223,12 +255,14 @@ fun DaemonAndAuditScreen(
                     modifier = Modifier.weight(1f)
                 )
                 BackupOverflowMenu(
-                    onExportFile = { exportRulesLauncher.launch("notif_rules_backup.json") },
+                    onExportFile = { exportRulesLauncher.launch("notification_manager_backup.json") },
                     onImportFile = { importRulesLauncher.launch(arrayOf("application/json", "*/*")) },
                     onCopyClipboard = {
-                        val json = backupManager.exportRulesJson()
-                        clipboard.setText(AnnotatedString(json))
-                        Toast.makeText(context, context.getString(R.string.backup_copied_ok), Toast.LENGTH_SHORT).show()
+                        testScope.launch {
+                            val json = backupManager.exportUnifiedJson(engine.getSnoozedNotifications(), engine.getActiveNotifications())
+                            clipboard.setText(AnnotatedString(json))
+                            Toast.makeText(context, context.getString(R.string.backup_copied_ok), Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onPasteClipboard = {
                         val raw = clipboard.getText()?.text.orEmpty()
@@ -512,25 +546,56 @@ fun DaemonAndAuditScreen(
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            val testDraft = if (useSingleField) blackInput else textRegexInput.ifBlank { titleRegexInput }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                engine.sendSystemTestNotification(pkgInput, whiteInput, testDraft, sandboxText)
-                                testScope.launch { delay(450) }
-                            }
-                        },
-                        shape = DesignTokens.ButtonShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_test_system_push), style = MaterialTheme.typography.labelMedium)
+                        OutlinedButton(
+                            onClick = {
+                                val testDraft = if (useSingleField) blackInput else textRegexInput.ifBlank { titleRegexInput }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    engine.sendSystemTestNotification(pkgInput, whiteInput, testDraft, sandboxText)
+                                    testScope.launch { delay(450) }
+                                }
+                            },
+                            shape = DesignTokens.ButtonShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 34.dp)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_test_system_push),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                val removed = repository.clearTestHistory(context.packageName)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.test_history_cleared, removed),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            enabled = hasTestInHistory,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteSweep,
+                                contentDescription = stringResource(R.string.action_clear_test_history),
+                                tint = if (hasTestInHistory) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -547,7 +612,7 @@ fun DaemonAndAuditScreen(
             Text(
                 text = stringResource(R.string.group_dismiss_header, dismissRules.size),
                 style = MaterialTheme.typography.labelLarge,
-                color = DesignTokens.StatusDanger,
+                color = DesignTokens.StatusWarning,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -588,7 +653,7 @@ fun DaemonAndAuditScreen(
             Text(
                 text = stringResource(R.string.group_snooze_header, snoozeRules.size),
                 style = MaterialTheme.typography.labelLarge,
-                color = DesignTokens.StatusInfo,
+                color = DesignTokens.StatusSleep,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -611,8 +676,13 @@ fun DaemonAndAuditScreen(
                     snoozeDurationText = snoozePeriodText,
                     isHighlighted = highlightedRuleId == rule.id,
                     onSave = { updated ->
-                        repository.addOrUpdateRule(updated)
-                        DaemonNotificationListener.instance?.sweepActiveNotifications()
+                        testScope.launch {
+                            repository.addOrUpdateRule(updated)
+                            if (rule.action == RuleAction.SNOOZE_100Y && updated.action != RuleAction.SNOOZE_100Y) {
+                                engine.wakeSnoozedMatchingRule(rule)
+                            }
+                            DaemonNotificationListener.instance?.sweepActiveNotifications()
+                        }
                         highlightedRuleId = null
                     },
                     onDelete = {
@@ -663,7 +733,7 @@ private fun EditableRuleCard(
     val canSave = if (editSingle) editBlack.isNotBlank()
     else (editTitle.isNotBlank() || editText.isNotBlank())
 
-    val groupAccent = if (rule.action == RuleAction.DISMISS) DesignTokens.StatusDanger else DesignTokens.StatusInfo
+    val groupAccent = if (rule.action == RuleAction.DISMISS) DesignTokens.StatusWarning else DesignTokens.StatusSleep
 
     Surface(
         modifier = Modifier.fillMaxWidth(),

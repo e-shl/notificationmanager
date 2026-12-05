@@ -16,20 +16,23 @@
     <string name="action_expand">Expand</string>
     <string name="action_collapse">Collapse</string>
     <string name="action_show_raw_key">Show raw key</string>
+    <string name="action_cancel">Cancel</string>
 
-    <string name="engine_daemon_active_title">Daemon Active • Real-time Auto-Filter</string>
-    <string name="engine_daemon_active_sub">Push interception enabled (%1$s MB RAM)</string>
-    <string name="engine_shizuku_title">Shizuku Mode • 0 MB Background RAM</string>
-    <string name="engine_shizuku_sub">On-demand shade control without background service</string>
-    <string name="engine_disconnected_title">Engine Disconnected</string>
-    <string name="engine_disconnected_sub">Connect Shizuku or enable background daemon</string>
     <string name="battery_warning_text">Battery optimization enabled — OxygenOS may kill daemon</string>
 
     <string name="snooze_for_duration">Snooze for %1$s</string>
     <string name="to_rule_builder">To Rule Builder</string>
     <string name="all_apps_label">All apps (*)</string>
+    <string name="notif_empty_title">(No title)</string>
+    <string name="notif_empty_text">(No text)</string>
 
     <string name="shade_title">Active Shade</string>
+    <string name="filter_history_only">History only (%1$d)</string>
+    <string name="action_clear_history">Clear history</string>
+    <string name="action_clear_test_history">Clear test items from history</string>
+    <string name="test_history_cleared">Removed test items from history: %1$d</string>
+    <string name="action_remove_history_item">Remove from history</string>
+    <string name="badge_history_only">HISTORY</string>
     <string name="shade_safe_header">PERSISTENT NOTIFICATIONS (%1$d) — snooze for %2$s</string>
     <string name="shade_safe_empty">No persistent background notifications found.</string>
     <string name="shade_unsafe_header">ONE-TIME PUSHES &amp; CHATS (%1$d) — Snooze blocked</string>
@@ -40,9 +43,12 @@
     <string name="snoozed_title">Snoozed Notifications</string>
     <string name="third_party_listeners">Third-party Shade Listeners (%1$d)</string>
     <string name="third_party_listeners_empty">No other apps with notification access detected.</string>
+    <string name="toggle_system_listeners">System (%1$d)</string>
+    <string name="system_listeners_sub">System services (%1$d):</string>
     <string name="snoozed_timeline_header">SYSTEM SNOOZE TIMELINE (%1$d)</string>
     <string name="snoozed_empty">No records in system snoozed registry.</string>
     <string name="badge_sleeping">SNOOZED</string>
+    <string name="badge_force_sleeping">FORCED</string>
     <string name="wakeup_time">Wake up: %1$s</string>
     <string name="action_wakeup">Wake up &amp; restore to shade (1 ms)</string>
 
@@ -52,6 +58,15 @@
     <string name="daemon_switch_off">Service disabled: background interception stopped (0 MB RAM)</string>
     <string name="notif_access_granted">✓ Notification access: granted</string>
     <string name="notif_access_denied">✕ Notification access: not granted</string>
+    <string name="shizuku_status_granted">✓ Shizuku access: granted</string>
+    <string name="shizuku_status_denied">✕ Shizuku access: not granted</string>
+    <string name="perm_notif_active_sub">Background filter active (%1$s MB RAM)</string>
+    <string name="perm_notif_inactive_sub">Background service disabled or no access</string>
+    <string name="perm_shizuku_active_sub">System bridge connected (0 MB RAM)</string>
+    <string name="perm_shizuku_inactive_sub">No connection to Shizuku service</string>
+    <string name="perm_notif_paused_title">⏸ Background filter disabled</string>
+    <string name="perm_notif_paused_sub">Access granted, but push interception is paused (0 MB RAM)</string>
+    <string name="perm_notif_paused_no_access_sub">Notification access not granted (0 MB RAM)</string>
 
     <string name="rule_builder_title">Rule Builder</string>
     <string name="rule_formula_preview">%1$s</string>
@@ -70,13 +85,11 @@
     <string name="action_test_system_push">Test via Real System Push</string>
 
     <string name="active_rules_header">Active Rules (%1$d)</string>
-    <string name="rule_number_chip">Rule #%1$d</string>
     <string name="action_delete_rule">Delete rule</string>
     <string name="action_save_changes">Save Changes</string>
 
     <string name="audit_log_header">Audit Log (%1$d)</string>
     <string name="audit_log_empty">Audit log is empty.</string>
-    <string name="audit_item_hint">Tap: highlight Rule #%1$s and add «%2$s» to whitelist</string>
 
     <string name="preview_empty">Enter notification text above for instant preview</string>
     <string name="preview_allowed_draft">Protected by draft whitelist: «%1$s»</string>
@@ -89,27 +102,27 @@
     <string name="period_years_1">%1$d year</string>
     <string name="period_years_2_4">%1$d years</string>
     <string name="period_years_many">%1$d years</string>
+
+    <string name="log_prefix_test">[TEST] </string>
+    <string name="log_rule_label_dismiss">Filter #%1$d</string>
+    <string name="log_rule_label_snooze">Snooze #%1$d</string>
+    <string name="log_test_allowed_draft">[%1$s:%2$s] -&gt; ALLOWED (Draft whitelist: «%3$s»)</string>
+    <string name="log_test_deleted_draft">[%1$s:%2$s] -&gt; DELETED (Form draft match: «%3$s»)</string>
+    <string name="log_test_no_match">[%1$s:%2$s] -&gt; NO MATCH (passed through)</string>
+    <string name="log_rule_allowed">[%1$s:%2$s] -&gt; ALLOWED (%3$s, whitelist: «%4$s»)</string>
+    <string name="log_rule_snoozed">[%1$s:%2$s] -&gt; SNOOZED BY RULE (%3$s, match: «%4$s»)</string>
+    <string name="log_rule_dismissed">[%1$s:%2$s] -&gt; DISMISSED BY RULE (%3$s, match: «%4$s»)</string>
     <string name="log_snoozed">[%1$s:%2$s] -&gt; SNOOZED (Method: SYS_SNOOZE for %3$s)</string>
     <string name="log_snoozed_shizuku">[%1$s:%2$s] -&gt; SNOOZED (Method: SYS_SNOOZE for %3$s via Shizuku)</string>
     <string name="log_woken">[%1$s:%2$s] -&gt; WOKEN UP (Method: snooze 1 ms)</string>
     <string name="log_woken_shizuku">[%1$s:%2$s] -&gt; WOKEN UP (Method: snooze 1 ms via Shizuku)</string>
+    <string name="log_force_snoozed">[%1$s:%2$s] -&gt; FORCE SNOOZED (Method: FORCE_SNOOZE for %3$s)</string>
+    <string name="log_force_snoozed_shizuku">[%1$s:%2$s] -&gt; FORCE SNOOZED (Method: FORCE_SNOOZE for %3$s via Shizuku)</string>
+
     <string name="action_force_snooze">Force Snooze</string>
     <string name="force_snooze_dialog_title">Force Snooze Warning</string>
     <string name="force_snooze_dialog_body">This notification lacks persistent service flags (NO_CLEAR / ONGOING). If it is a system banner (such as Do Not Disturb), you can safely snooze it for %1$s.\n\nWarning: for chats and banking apps, snoozing only hides this single push while new ones will still arrive (use «To Rule Builder» for auto-filtering).</string>
     <string name="action_force_snooze_confirm">Snooze anyway for %1$s</string>
-    <string name="action_cancel">Cancel</string>
-    <string name="badge_force_sleeping">FORCED</string>
-    <string name="log_force_snoozed">[%1$s:%2$s] -&gt; FORCE SNOOZED (Method: FORCE_SNOOZE for %3$s)</string>
-    <string name="log_force_snoozed_shizuku">[%1$s:%2$s] -&gt; FORCE SNOOZED (Method: FORCE_SNOOZE for %3$s via Shizuku)</string>
-    <string name="shizuku_status_granted">✓ Shizuku access: granted</string>
-    <string name="shizuku_status_denied">✕ Shizuku access: not granted</string>
-    <string name="perm_notif_active_sub">Background filter active (%1$s MB RAM)</string>
-    <string name="perm_notif_inactive_sub">Background service disabled or no access</string>
-    <string name="perm_shizuku_active_sub">System bridge connected (0 MB RAM)</string>
-    <string name="perm_shizuku_inactive_sub">No connection to Shizuku service</string>
-    <string name="perm_notif_paused_title">⏸ Background filter disabled</string>
-    <string name="perm_notif_paused_sub">Access granted, but push interception is paused (0 MB RAM)</string>
-    <string name="perm_notif_paused_no_access_sub">Notification access not granted (0 MB RAM)</string>
 
     <string name="single_field_toggle">Single field (title &amp; text combined)</string>
     <string name="label_title_regex">Title Regex</string>
@@ -144,7 +157,4 @@
     <string name="action_create_rule_sig">Create rule</string>
     <string name="action_skip">Skip</string>
     <string name="snooze_restore_done">Restore complete (rules created: %1$d)</string>
-
-    <string name="log_manual_snoozed">[%1$s:%2$s] -&gt; MANUALLY SNOOZED (Shade, for %3$s)</string>
-    <string name="log_manual_force_snoozed">[%1$s:%2$s] -&gt; FORCE SNOOZED (Shade, for %3$s)</string>
 </resources>

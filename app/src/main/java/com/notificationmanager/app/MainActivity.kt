@@ -11,7 +11,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -20,23 +30,42 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Snooze
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.notificationmanager.app.data.PrefsRepository
-import com.notificationmanager.app.engine.HybridNotificationEngine
+import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.model.RuleAction
-import com.notificationmanager.app.ui.DaemonAndAuditScreen
+import com.notificationmanager.app.ui.AppIconBadge
 import com.notificationmanager.app.ui.DesignTokens
+import com.notificationmanager.app.ui.EmeraldDarkColorScheme
+import com.notificationmanager.app.ui.FiltersScreen
 import com.notificationmanager.app.ui.ShadeScreen
 import com.notificationmanager.app.ui.SnoozeRegistryScreen
 import kotlinx.coroutines.launch
@@ -44,45 +73,23 @@ import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var repository: PrefsRepository
-    private lateinit var engine: HybridNotificationEngine
+    private lateinit var repository: AppRepository
+    private lateinit var engine: NotificationEngine
 
-    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, _ -> if (::engine.isInitialized) engine.notifyPermissionChanged() }
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+        if (::engine.isInitialized) engine.notifyPermissionChanged()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        repository = PrefsRepository(applicationContext)
-        engine = HybridNotificationEngine(applicationContext, repository)
+        repository = AppRepository.getInstance(applicationContext)
+        engine = NotificationEngine(applicationContext, repository)
+        engine.restoreDaemonStateIfNeeded()
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
-        val emeraldDarkColors = darkColorScheme(
-            primary = Color(0xFF66BB6A),
-            onPrimary = Color(0xFF0A3818),
-            primaryContainer = Color(0xFF1B3A26),
-            onPrimaryContainer = Color(0xFFC8E6C9),
-            secondary = Color(0xFF9CCC9C),
-            onSecondary = Color(0xFF16331B),
-            secondaryContainer = Color(0xFF223026),
-            onSecondaryContainer = Color(0xFFD5E8D7),
-            tertiary = Color(0xFF4DB6AC),
-            background = Color(0xFF101311),
-            onBackground = Color(0xFFE1E5E2),
-            surface = Color(0xFF101311),
-            onSurface = Color(0xFFE1E5E2),
-            surfaceVariant = Color(0xFF202822),
-            onSurfaceVariant = Color(0xFFB4C0B7),
-            surfaceContainerLowest = Color(0xFF0C0F0D),
-            surfaceContainerLow = Color(0xFF151916),
-            surfaceContainer = Color(0xFF191F1B),
-            surfaceContainerHigh = Color(0xFF202722),
-            surfaceContainerHighest = Color(0xFF28312B),
-            outline = Color(0xFF77857B),
-            outlineVariant = Color(0xFF333E36)
-        )
-
         setContent {
-            MaterialTheme(colorScheme = emeraldDarkColors) {
+            MaterialTheme(colorScheme = EmeraldDarkColorScheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -102,8 +109,8 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationManagerApp(
-    engine: HybridNotificationEngine,
-    repository: PrefsRepository
+    engine: NotificationEngine,
+    repository: AppRepository
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var targetRegexPackage by remember { mutableStateOf<String?>(null) }
@@ -178,38 +185,39 @@ fun NotificationManagerApp(
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             Box(modifier = Modifier.fillMaxSize().padding(bottom = 28.dp)) {
-            when (selectedTab) {
-                0 -> ShadeScreen(
-                    engine = engine,
-                    onNavigateToRegex = { pkg, sampleTitle, sampleText, defaultAction ->
-                        targetRegexPackage = pkg
-                        targetRegexTitle = sampleTitle
-                        targetRegexText = sampleText
-                        targetDefaultAction = defaultAction
-                        navTriggerId++
-                        selectedTab = 2
-                    },
-                    onOpenSettingsTab = { selectedTab = 2 },
-                    onOpenSnoozedTab = { selectedTab = 1 }
-                )
-                1 -> SnoozeRegistryScreen(
-                    engine = engine,
-                    repository = repository,
-                    onOpenSettingsTab = { selectedTab = 2 },
-                    onOpenShadeTab = { selectedTab = 0 }
-                )
-                2 -> DaemonAndAuditScreen(
-                    engine = engine,
-                    repository = repository,
-                    preselectedPackage = targetRegexPackage,
-                    preselectedTitle = targetRegexTitle,
-                    preselectedText = targetRegexText,
-                    preselectedAction = targetDefaultAction,
-                    triggerId = navTriggerId,
-                    externalHighlightRuleId = highlightRuleFromLog,
-                    onOpenShadeTab = { selectedTab = 0 }
-                )
-            }
+                when (selectedTab) {
+                    0 -> ShadeScreen(
+                        engine = engine,
+                        repository = repository,
+                        onNavigateToRegex = { pkg, sampleTitle, sampleText, defaultAction ->
+                            targetRegexPackage = pkg
+                            targetRegexTitle = sampleTitle
+                            targetRegexText = sampleText
+                            targetDefaultAction = defaultAction
+                            navTriggerId++
+                            selectedTab = 2
+                        },
+                        onOpenSettingsTab = { selectedTab = 2 },
+                        onOpenSnoozedTab = { selectedTab = 1 }
+                    )
+                    1 -> SnoozeRegistryScreen(
+                        engine = engine,
+                        repository = repository,
+                        onOpenSettingsTab = { selectedTab = 2 },
+                        onOpenShadeTab = { selectedTab = 0 }
+                    )
+                    2 -> FiltersScreen(
+                        engine = engine,
+                        repository = repository,
+                        preselectedPackage = targetRegexPackage,
+                        preselectedTitle = targetRegexTitle,
+                        preselectedText = targetRegexText,
+                        preselectedAction = targetDefaultAction,
+                        triggerId = navTriggerId,
+                        externalHighlightRuleId = highlightRuleFromLog,
+                        onOpenShadeTab = { selectedTab = 0 }
+                    )
+                }
             }
 
             val currentSheetHeightDp = with(density) { sheetHeightPx.value.toDp() }
@@ -281,25 +289,38 @@ fun NotificationManagerApp(
                                 val snoozeRules = remember(rules) { rules.filter { it.action == RuleAction.SNOOZE_100Y } }
                                 LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(logs) { entry ->
-                                        val logAccent = when {
-                                            entry.message.contains("УДАЛЕНО") || entry.message.contains("ОТФИЛЬТРОВАНО") -> DesignTokens.StatusDanger
-                                            entry.message.contains("УСЫПЛЕНО ПРАВИЛОМ") -> DesignTokens.StatusInfo
-                                            entry.message.contains("УСЫПЛЕНО") -> DesignTokens.StatusWarning
-                                            entry.message.contains("ПРОПУЩЕНО") -> DesignTokens.StatusSafe
-                                            entry.message.contains("[ТЕСТ]") || entry.message.contains("РАЗБУЖЕНО") -> DesignTokens.StatusInfo
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        val logAccent = when (entry.type) {
+                                            "DISMISS" -> DesignTokens.StatusDanger
+                                            "SNOOZE_RULE", "SNOOZE" -> DesignTokens.StatusSleep
+                                            "ALLOW" -> DesignTokens.StatusSafe
+                                            "TEST", "WAKE" -> DesignTokens.StatusInfo
+                                            else -> when {
+                                                entry.message.contains("УДАЛЕНО") || entry.message.contains("ОТФИЛЬТРОВАНО") -> DesignTokens.StatusDanger
+                                                entry.message.contains("УСЫПЛЕНО ПРАВИЛОМ") || entry.message.contains("УСЫПЛЕНО") -> DesignTokens.StatusSleep
+                                                entry.message.contains("ПРОПУЩЕНО") -> DesignTokens.StatusSafe
+                                                entry.message.contains("[ТЕСТ]") || entry.message.contains("РАЗБУЖЕНО") -> DesignTokens.StatusInfo
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         }
-                                        val dismissMatch = Regex("""(?:Фильтр|Удаление) #(\d+)""").find(entry.message)
-                                        val snoozeMatch = Regex("""(?:Усыпление|Скрытие) #(\d+)""").find(entry.message)
-                                        val targetRule = when {
-                                            dismissMatch != null -> dismissRules.getOrNull((dismissMatch.groupValues.getOrNull(1)?.toIntOrNull() ?: 0) - 1)
-                                            snoozeMatch != null -> snoozeRules.getOrNull((snoozeMatch.groupValues.getOrNull(1)?.toIntOrNull() ?: 0) - 1)
-                                            else -> null
+                                        val targetRuleId = entry.ruleId ?: run {
+                                            val dismissMatch = Regex("""(?:Фильтр|Удаление|Filter) #(\d+)""").find(entry.message)
+                                            val snoozeMatch = Regex("""(?:Усыпление|Скрытие|Snooze) #(\d+)""").find(entry.message)
+                                            when {
+                                                dismissMatch != null -> dismissRules.getOrNull((dismissMatch.groupValues.getOrNull(1)?.toIntOrNull() ?: 0) - 1)?.id
+                                                snoozeMatch != null -> snoozeRules.getOrNull((snoozeMatch.groupValues.getOrNull(1)?.toIntOrNull() ?: 0) - 1)?.id
+                                                else -> null
+                                            }
+                                        }
+                                        val logPkg = remember(entry.message) {
+                                            Regex("""\]\s+\[([^:\]]+)""").find(entry.message)?.groupValues?.getOrNull(1).orEmpty()
+                                        }
+                                        val logAppMeta = remember(logPkg) {
+                                            if (logPkg.isNotEmpty()) engine.getAppMeta(logPkg) else null
                                         }
                                         Surface(
                                             modifier = Modifier.fillMaxWidth().clickable {
-                                                if (targetRule != null) {
-                                                    highlightRuleFromLog = targetRule.id
+                                                if (targetRuleId != null) {
+                                                    highlightRuleFromLog = targetRuleId
                                                     selectedTab = 2
                                                     sheetScope.launch { sheetHeightPx.animateTo(minHeightPx, tween(200)) }
                                                 }
@@ -308,7 +329,22 @@ fun NotificationManagerApp(
                                             color = logAccent.copy(alpha = 0.08f),
                                             border = BorderStroke(1.dp, logAccent.copy(alpha = 0.3f))
                                         ) {
-                                            Text(entry.message, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = logAccent, modifier = Modifier.padding(10.dp))
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                if (logAppMeta != null) {
+                                                    AppIconBadge(drawable = logAppMeta.icon, size = 22.dp)
+                                                }
+                                                Text(
+                                                    text = entry.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = logAccent,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
