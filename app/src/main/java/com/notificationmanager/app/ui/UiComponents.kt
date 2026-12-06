@@ -47,7 +47,9 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -80,6 +83,7 @@ import com.notificationmanager.app.R
 import com.notificationmanager.app.data.AppRepository
 import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.model.ActiveNotificationItem
+import com.notificationmanager.app.model.AppMeta
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.notificationmanager.app.model.EngineStatus
@@ -102,6 +106,154 @@ object DesignTokens {
     val StatusDanger = EmeraldPalette.StatusDanger
     val StatusInfo = EmeraldPalette.StatusInfo
     val StatusSleep = EmeraldPalette.StatusSleep
+}
+
+@Composable
+fun FieldTrailingActionIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.primary
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(28.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+fun CardActionButton(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = DesignTokens.ButtonShape,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 34.dp)
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun CardTonalActionButton(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = DesignTokens.ButtonShape,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 34.dp)
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun AppGroupSpoilerCard(
+    appMeta: AppMeta,
+    count: Int,
+    accentColor: Color,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = DesignTokens.CardShape
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggle() }
+                    .padding(DesignTokens.CardPadding),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIconBadge(drawable = appMeta.icon, size = 34.dp)
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = appMeta.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (appMeta.label != appMeta.packageName) {
+                        Text(
+                            text = appMeta.packageName,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                MicroChip(text = "$count", accentColor = accentColor)
+
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = stringResource(if (isExpanded) R.string.action_collapse else R.string.action_expand),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = DesignTokens.CardPadding,
+                            end = DesignTokens.CardPadding,
+                            bottom = DesignTokens.CardPadding
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.ListSpacing)
+                ) {
+                    HorizontalDivider()
+                    content()
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -624,57 +776,26 @@ fun NotificationPassportCard(
             }
 
             if (item.isOnlyInHistory) {
-                FilledTonalButton(
-                    onClick = onRegexClick,
-                    shape = DesignTokens.ButtonShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                ) {
-                    Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.to_rule_builder),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                CardTonalActionButton(
+                    text = stringResource(R.string.to_rule_builder),
+                    icon = Icons.Default.FilterAlt,
+                    onClick = onRegexClick
+                )
             } else if (isSafe) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Button(
-                        onClick = onSnoozeClick,
-                        shape = DesignTokens.ButtonShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                    ) {
-                        Icon(Icons.Default.Snooze, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.snooze_for_duration, snoozeDurationText),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = onRegexClick,
-                        shape = DesignTokens.ButtonShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                    ) {
-                        Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.to_rule_builder),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    CardActionButton(
+                        text = stringResource(R.string.snooze_for_duration, snoozeDurationText),
+                        icon = Icons.Default.Snooze,
+                        onClick = onSnoozeClick
+                    )
+                    CardTonalActionButton(
+                        text = stringResource(R.string.to_rule_builder),
+                        icon = Icons.Default.FilterAlt,
+                        onClick = onRegexClick
+                    )
                 }
             } else {
                 Column(
@@ -704,21 +825,11 @@ fun NotificationPassportCard(
                         )
                     }
 
-                    FilledTonalButton(
-                        onClick = onRegexClick,
-                        shape = DesignTokens.ButtonShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                    ) {
-                        Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.to_rule_builder),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    CardTonalActionButton(
+                        text = stringResource(R.string.to_rule_builder),
+                        icon = Icons.Default.FilterAlt,
+                        onClick = onRegexClick
+                    )
                 }
             }
         }

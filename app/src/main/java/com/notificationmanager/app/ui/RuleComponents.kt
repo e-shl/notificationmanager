@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,6 +96,68 @@ fun BackupOverflowMenu(
 }
 
 @Composable
+fun RegexOutlinedTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    labelText: String,
+    placeholderText: String? = null,
+    onRegexInserterChanged: (((String) -> Unit)?) -> Unit,
+    modifier: Modifier = Modifier,
+    labelStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelSmall,
+    textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall
+) {
+    val latestValue by rememberUpdatedState(value)
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(labelText, style = labelStyle) },
+        placeholder = placeholderText?.let {
+            { Text(it, style = MaterialTheme.typography.bodySmall) }
+        },
+        trailingIcon = if (value.text.isNotEmpty()) {
+            {
+                FieldTrailingActionIcon(
+                    icon = Icons.AutoMirrored.Filled.Backspace,
+                    contentDescription = stringResource(R.string.action_clear_field_desc),
+                    onClick = { onValueChange(TextFieldValue("")) }
+                )
+            }
+        } else null,
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { state ->
+                if (state.isFocused) {
+                    onRegexInserterChanged { tok ->
+                        latestOnChange(insertRegexTokenAtCursor(latestValue, tok))
+                    }
+                }
+            },
+        textStyle = textStyle
+    )
+}
+
+@Composable
+private fun CriterionFilterChip(
+    text: String,
+    onClear: (() -> Unit)?
+) {
+    InputChip(
+        selected = true,
+        onClick = { onClear?.invoke() },
+        label = {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall
+            )
+        },
+        trailingIcon = if (onClear != null) {
+            { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+        } else null
+    )
+}
+
+@Composable
 fun RuleFieldsSection(
     useSingleField: Boolean,
     onUseSingleFieldChange: (Boolean) -> Unit,
@@ -119,49 +182,13 @@ fun RuleFieldsSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (channelRegex.isNotBlank()) {
-            InputChip(
-                selected = true,
-                onClick = { onClearChannelRegex?.invoke() },
-                label = {
-                    Text(
-                        text = stringResource(R.string.channel_filter_chip, channelRegex),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                },
-                trailingIcon = if (onClearChannelRegex != null) {
-                    { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                } else null
-            )
+            CriterionFilterChip(stringResource(R.string.channel_filter_chip, channelRegex), onClearChannelRegex)
         }
         if (keyRegex.isNotBlank()) {
-            InputChip(
-                selected = true,
-                onClick = { onClearKeyRegex?.invoke() },
-                label = {
-                    Text(
-                        text = stringResource(R.string.key_filter_chip, keyRegex),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                },
-                trailingIcon = if (onClearKeyRegex != null) {
-                    { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                } else null
-            )
+            CriterionFilterChip(stringResource(R.string.key_filter_chip, keyRegex), onClearKeyRegex)
         }
         if (categoryRegex.isNotBlank()) {
-            InputChip(
-                selected = true,
-                onClick = { onClearCategoryRegex?.invoke() },
-                label = {
-                    Text(
-                        text = stringResource(R.string.category_filter_chip, categoryRegex),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                },
-                trailingIcon = if (onClearCategoryRegex != null) {
-                    { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                } else null
-            )
+            CriterionFilterChip(stringResource(R.string.category_filter_chip, categoryRegex), onClearCategoryRegex)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -181,49 +208,20 @@ fun RuleFieldsSection(
         }
 
         if (useSingleField) {
-            val latestBlack by rememberUpdatedState(blackRegex)
-            val latestOnBlack by rememberUpdatedState(onBlackRegexChange)
-            OutlinedTextField(
+            RegexOutlinedTextField(
                 value = blackRegex,
                 onValueChange = onBlackRegexChange,
-                label = { Text(stringResource(R.string.label_blacklist), style = MaterialTheme.typography.labelSmall) },
-                placeholder = {
-                    Text(stringResource(R.string.hint_blacklist), style = MaterialTheme.typography.bodySmall)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { state ->
-                        if (state.isFocused) {
-                            onRegexInserterChanged { tok ->
-                                latestOnBlack(insertRegexTokenAtCursor(latestBlack, tok))
-                            }
-                        }
-                    },
-                textStyle = MaterialTheme.typography.bodySmall
+                labelText = stringResource(R.string.label_blacklist),
+                placeholderText = stringResource(R.string.hint_blacklist),
+                onRegexInserterChanged = onRegexInserterChanged
             )
         } else {
-            val latestTitle by rememberUpdatedState(titleRegex)
-            val latestOnTitle by rememberUpdatedState(onTitleRegexChange)
-            val latestText by rememberUpdatedState(textRegex)
-            val latestOnText by rememberUpdatedState(onTextRegexChange)
-
-            OutlinedTextField(
+            RegexOutlinedTextField(
                 value = titleRegex,
                 onValueChange = onTitleRegexChange,
-                label = { Text(stringResource(R.string.label_title_regex), style = MaterialTheme.typography.labelSmall) },
-                placeholder = {
-                    Text(stringResource(R.string.hint_title_regex), style = MaterialTheme.typography.bodySmall)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { state ->
-                        if (state.isFocused) {
-                            onRegexInserterChanged { tok ->
-                                latestOnTitle(insertRegexTokenAtCursor(latestTitle, tok))
-                            }
-                        }
-                    },
-                textStyle = MaterialTheme.typography.bodySmall
+                labelText = stringResource(R.string.label_title_regex),
+                placeholderText = stringResource(R.string.hint_title_regex),
+                onRegexInserterChanged = onRegexInserterChanged
             )
 
             Row(
@@ -253,23 +251,12 @@ fun RuleFieldsSection(
                 )
             }
 
-            OutlinedTextField(
+            RegexOutlinedTextField(
                 value = textRegex,
                 onValueChange = onTextRegexChange,
-                label = { Text(stringResource(R.string.label_text_regex), style = MaterialTheme.typography.labelSmall) },
-                placeholder = {
-                    Text(stringResource(R.string.hint_text_regex), style = MaterialTheme.typography.bodySmall)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { state ->
-                        if (state.isFocused) {
-                            onRegexInserterChanged { tok ->
-                                latestOnText(insertRegexTokenAtCursor(latestText, tok))
-                            }
-                        }
-                    },
-                textStyle = MaterialTheme.typography.bodySmall
+                labelText = stringResource(R.string.label_text_regex),
+                placeholderText = stringResource(R.string.hint_text_regex),
+                onRegexInserterChanged = onRegexInserterChanged
             )
         }
 

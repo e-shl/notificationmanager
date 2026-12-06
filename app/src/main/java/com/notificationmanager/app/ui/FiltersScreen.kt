@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -335,7 +336,59 @@ fun FiltersScreen(
                     modifier = Modifier.padding(DesignTokens.CardPadding),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(stringResource(R.string.rule_builder_title), fontWeight = FontWeight.Bold)
+                    val isBuilderDirty = pkgInput != "*" ||
+                        whiteInput.text.isNotEmpty() ||
+                        !useSingleField ||
+                        blackInput.text.isNotEmpty() ||
+                        titleRegexInput.text.isNotEmpty() ||
+                        textRegexInput.text.isNotEmpty() ||
+                        channelRegexInput.isNotEmpty() ||
+                        keyRegexInput.isNotEmpty() ||
+                        categoryRegexInput.isNotEmpty() ||
+                        combineMode != CombineMode.AND ||
+                        ruleAction != RuleAction.DISMISS ||
+                        activeSeed != null ||
+                        sandboxTitle.isNotEmpty() ||
+                        sandboxText.isNotEmpty()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.rule_builder_title),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isBuilderDirty) {
+                            TextButton(
+                                onClick = {
+                                    pkgInput = "*"
+                                    whiteInput = tfv("")
+                                    useSingleField = true
+                                    blackInput = tfv("")
+                                    titleRegexInput = tfv("")
+                                    textRegexInput = tfv("")
+                                    channelRegexInput = ""
+                                    keyRegexInput = ""
+                                    categoryRegexInput = ""
+                                    combineMode = CombineMode.AND
+                                    ruleAction = RuleAction.DISMISS
+                                    activeSeed = null
+                                    sandboxTitle = ""
+                                    sandboxText = ""
+                                    onRegexInserterChanged(null)
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 28.dp)
+                            ) {
+                                Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.action_reset_builder), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
 
                     val targetMeta = engine.getAppMeta(pkgInput)
                     Surface(
@@ -440,27 +493,28 @@ fun FiltersScreen(
                         value = pkgInput,
                         onValueChange = { pkgInput = it },
                         label = { Text(stringResource(R.string.label_package)) },
+                        trailingIcon = if (pkgInput != "*") {
+                            {
+                                FieldTrailingActionIcon(
+                                    icon = Icons.Default.Star,
+                                    contentDescription = stringResource(R.string.action_all_apps_star_desc),
+                                    onClick = { pkgInput = "*" }
+                                )
+                            }
+                        } else null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { if (it.isFocused) onRegexInserterChanged(null) },
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    RegexOutlinedTextField(
                         value = whiteInput,
                         onValueChange = { whiteInput = it },
-                        label = { Text(stringResource(R.string.label_whitelist)) },
-                        placeholder = {
-                            Text(stringResource(R.string.hint_whitelist), style = MaterialTheme.typography.bodySmall)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { state ->
-                                if (state.isFocused) {
-                                    onRegexInserterChanged { tok ->
-                                        whiteInput = insertRegexTokenAtCursor(whiteInput, tok)
-                                    }
-                                }
-                            }
+                        labelText = stringResource(R.string.label_whitelist),
+                        placeholderText = stringResource(R.string.hint_whitelist),
+                        onRegexInserterChanged = onRegexInserterChanged,
+                        labelStyle = MaterialTheme.typography.bodyLarge,
+                        textStyle = MaterialTheme.typography.bodyLarge
                     )
 
                     RuleFieldsSection(
@@ -489,7 +543,10 @@ fun FiltersScreen(
                     val canAdd = channelRegexInput.isNotBlank() || keyRegexInput.isNotBlank() || categoryRegexInput.isNotBlank() ||
                         (if (useSingleField) blackInput.text.isNotBlank() else (titleRegexInput.text.isNotBlank() || textRegexInput.text.isNotBlank()))
 
-                    Button(
+                    CardActionButton(
+                        text = stringResource(R.string.action_add_rule),
+                        icon = Icons.Default.Add,
+                        enabled = canAdd,
                         onClick = {
                             if (canAdd) {
                                 val candidate = RegexRule(
@@ -534,16 +591,8 @@ fun FiltersScreen(
                                     categoryRegexInput = ""
                                 }
                             }
-                        },
-                        enabled = canAdd,
-                        shape = DesignTokens.ButtonShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 36.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_add_rule), style = MaterialTheme.typography.labelMedium)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -950,6 +999,15 @@ private fun EditableRuleCard(
                 value = editPkg,
                 onValueChange = { editPkg = it },
                 label = { Text(stringResource(R.string.label_package_short), style = MaterialTheme.typography.labelSmall) },
+                trailingIcon = if (editPkg != "*") {
+                    {
+                        FieldTrailingActionIcon(
+                            icon = Icons.Default.Star,
+                            contentDescription = stringResource(R.string.action_all_apps_star_desc),
+                            onClick = { editPkg = "*" }
+                        )
+                    }
+                } else null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { if (it.isFocused) onRegexInserterChanged(null) },
@@ -957,20 +1015,11 @@ private fun EditableRuleCard(
                 textStyle = MaterialTheme.typography.bodySmall
             )
 
-            OutlinedTextField(
+            RegexOutlinedTextField(
                 value = editWhite,
                 onValueChange = { editWhite = it },
-                label = { Text(stringResource(R.string.label_whitelist_short), style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { state ->
-                        if (state.isFocused) {
-                            onRegexInserterChanged { tok ->
-                                editWhite = insertRegexTokenAtCursor(editWhite, tok)
-                            }
-                        }
-                    },
-                textStyle = MaterialTheme.typography.bodySmall
+                labelText = stringResource(R.string.label_whitelist_short),
+                onRegexInserterChanged = onRegexInserterChanged
             )
 
             RuleFieldsSection(
@@ -997,7 +1046,9 @@ private fun EditableRuleCard(
             )
 
             if (hasChanges && canSave) {
-                Button(
+                CardActionButton(
+                    text = stringResource(R.string.action_save_changes),
+                    icon = Icons.Default.Check,
                     onClick = {
                         onSave(
                             rule.copy(
@@ -1014,15 +1065,8 @@ private fun EditableRuleCard(
                                 categoryRegex = editCategory.trim()
                             )
                         )
-                    },
-                    shape = DesignTokens.ButtonShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_save_changes), style = MaterialTheme.typography.labelMedium)
-                }
+                    }
+                )
             }
         }
     }

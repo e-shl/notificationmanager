@@ -1,20 +1,53 @@
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+# Gradle & Build
+.gradle/
+build/
+app/build/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
 
+# IDE & Local config
+.idea/
+*.iml
+local.properties
+misc.xml
+deploymentTargetDropDown.xml
+render.experimental.xml
+
+# Android signing & secrets
 *.jks
 *.keystore
+keystore.properties
+google-services.json
+.env
+
+# Compiled & Packages
+*.class
+*.apk
+*.aab
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+output.json
+
+# Logs, Profiling & Temp
+*.log
+*.hprof
+*.tmp
+.DS_Store
+Thumbs.db
+hs_err_pid*
+replay_pid*
+
+# Python
 __pycache__/
 *.py[cod]
+# Local context packer test files
+project_context.txt
+context_packer.py
+pack_config.json

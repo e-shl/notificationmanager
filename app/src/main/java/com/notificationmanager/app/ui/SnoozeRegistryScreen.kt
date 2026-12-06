@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.notificationmanager.app.R
 import com.notificationmanager.app.data.BackupManager
 import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.data.NotificationStateStore
 import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.engine.NotificationListenerEntry
 import com.notificationmanager.app.model.AppMeta
@@ -88,6 +89,7 @@ import java.util.Locale
 fun SnoozeRegistryScreen(
     engine: NotificationEngine,
     repository: AppRepository,
+    stateStore: NotificationStateStore,
     onNavigateToRegex: (RuleDraftSeed) -> Unit = {},
     onOpenSettingsTab: () -> Unit,
     onOpenShadeTab: () -> Unit
@@ -97,13 +99,14 @@ fun SnoozeRegistryScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val backupManager = remember(repository) { BackupManager(repository) }
     val scope = rememberCoroutineScope()
-    var snoozedList by remember { mutableStateOf<List<SnoozedNotificationItem>>(emptyList()) }
-    var allListeners by remember { mutableStateOf<List<NotificationListenerEntry>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var engineStatus by remember { mutableStateOf(engine.getEngineStatus()) }
+    val snoozedList by stateStore.snoozedNotificationsFlow.collectAsState()
+    val allListeners by stateStore.listenersFlow.collectAsState()
+    val isLoading by stateStore.isRefreshingFlow.collectAsState()
+    val engineStatus by stateStore.engineStatusFlow.collectAsState()
 
     var pendingMissingQueue by remember { mutableStateOf<List<SnoozedBackupEntry>>(emptyList()) }
     var createdRulesCount by remember { mutableIntStateOf(0) }
+    var showWakeAllDialog by remember { mutableStateOf(false) }
 
     val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
     val snoozedGrouped = remember(snoozedList) { snoozedList.groupBy { it.packageName } }
@@ -114,19 +117,13 @@ fun SnoozeRegistryScreen(
     val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
 
     fun refresh() {
-        scope.launch {
-            isLoading = true
-            engineStatus = engine.getEngineStatus()
-            allListeners = engine.getAllNotificationListeners()
-            snoozedList = engine.getSnoozedNotifications()
-            isLoading = false
-        }
+        scope.launch { stateStore.refreshNow(showIndicator = true) }
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                refresh()
+                stateStore.scheduleRefresh(0L)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -260,8 +257,38 @@ fun SnoozeRegistryScreen(
         )
     }
 
-    val permVer by engine.permissionVersion.collectAsState()
-    LaunchedEffect(permVer) { refresh() }
+    if (showWakeAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showWakeAllDialog = false },
+            title = { Text(stringResource(R.string.wake_all_confirm_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = stringResource(R.string.wake_all_confirm_body, snoozedList.size),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showWakeAllDialog = false
+                        val targets = snoozedList
+                        scope.launch {
+                            targets.forEach { engine.wakeUpNotification(it.key) }
+                            refresh()
+                        }
+                    },
+                    shape = DesignTokens.ButtonShape
+                ) {
+                    Text(stringResource(R.string.action_wake_all_global))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWakeAllDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -334,12 +361,34 @@ fun SnoozeRegistryScreen(
         }
 
         item(key = "snooze_timeline_hdr") {
-            Text(
-                text = stringResource(R.string.snoozed_timeline_header, snoozedList.size),
-                style = MaterialTheme.typography.labelLarge,
-                color = DesignTokens.StatusSleep,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.snoozed_timeline_header, snoozedList.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = DesignTokens.StatusSleep,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (snoozedList.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = { showWakeAllDialog = true },
+                        shape = DesignTokens.ButtonShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 30.dp)
+                    ) {
+                        Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.action_wake_all_global),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
         }
 
         if (snoozedGrouped.isEmpty()) {
@@ -481,46 +530,22 @@ private fun SnoozedAppSpoilerGroup(
     onDeleteRuleAndWakeClick: (com.notificationmanager.app.model.RegexRule) -> Unit,
     onNavigateToRegex: (RuleDraftSeed) -> Unit
 ) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = DesignTokens.CardShape) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { onToggle() }.padding(DesignTokens.CardPadding),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppIconBadge(drawable = appMeta.icon, size = 34.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(appMeta.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (appMeta.label != appMeta.packageName) {
-                        Text(appMeta.packageName, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                MicroChip(text = "${items.size}", accentColor = DesignTokens.StatusSleep)
-                Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = stringResource(if (isExpanded) R.string.action_collapse else R.string.action_expand), modifier = Modifier.size(20.dp))
-            }
-            AnimatedVisibility(visible = isExpanded) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(start = DesignTokens.CardPadding, end = DesignTokens.CardPadding, bottom = DesignTokens.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.ListSpacing)
-                ) {
-                    HorizontalDivider()
-                    if (items.size > 1) {
-                        Button(
-                            onClick = onWakeAllClick,
-                            shape = DesignTokens.ButtonShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                        ) {
-                            Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.wake_all_app, items.size), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    items.forEachIndexed { idx, item ->
-                        SnoozedSingleEntryCard(idx + 1, item, engine, snoozeRules, dateFormat, onWakeClick, onDeleteRuleAndWakeClick, onNavigateToRegex)
-                    }
-                }
-            }
+    AppGroupSpoilerCard(
+        appMeta = appMeta,
+        count = items.size,
+        accentColor = DesignTokens.StatusSleep,
+        isExpanded = isExpanded,
+        onToggle = onToggle
+    ) {
+        if (items.size > 1) {
+            CardActionButton(
+                text = stringResource(R.string.wake_all_app, items.size),
+                icon = Icons.Default.AlarmOff,
+                onClick = onWakeAllClick
+            )
+        }
+        items.forEachIndexed { idx, item ->
+            SnoozedSingleEntryCard(idx + 1, item, engine, snoozeRules, dateFormat, onWakeClick, onDeleteRuleAndWakeClick, onNavigateToRegex)
         }
     }
 }
@@ -571,38 +596,23 @@ private fun SnoozedSingleEntryCard(
                 }
             }
             Text(stringResource(R.string.label_key_fmt, item.key), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(
-                onClick = { onNavigateToRegex(RuleDraftSeed(item.packageName, item.title, item.text, item.channelId, item.key, item.category.takeIf { hasCategory }.orEmpty(), RuleAction.SNOOZE_100Y)) },
-                shape = DesignTokens.ButtonShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-            ) {
-                Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.to_rule_builder), style = MaterialTheme.typography.labelMedium)
-            }
+            CardTonalActionButton(
+                text = stringResource(R.string.to_rule_builder),
+                icon = Icons.Default.FilterAlt,
+                onClick = { onNavigateToRegex(RuleDraftSeed(item.packageName, item.title, item.text, item.channelId, item.key, item.category.takeIf { hasCategory }.orEmpty(), RuleAction.SNOOZE_100Y)) }
+            )
             if (matchedRule != null) {
-                FilledTonalButton(
-                    onClick = { onDeleteRuleAndWakeClick(matchedRule) },
-                    shape = DesignTokens.ButtonShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                ) {
-                    Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_delete_rule_and_wake, matchedRuleIdx + 1), style = MaterialTheme.typography.labelMedium)
-                }
+                CardTonalActionButton(
+                    text = stringResource(R.string.action_delete_rule_and_wake, matchedRuleIdx + 1),
+                    icon = Icons.Default.Shield,
+                    onClick = { onDeleteRuleAndWakeClick(matchedRule) }
+                )
             } else {
-                Button(
-                    onClick = { onWakeClick(item) },
-                    shape = DesignTokens.ButtonShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                ) {
-                    Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_wakeup), style = MaterialTheme.typography.labelMedium)
-                }
+                CardActionButton(
+                    text = stringResource(R.string.action_wakeup),
+                    icon = Icons.Default.AlarmOff,
+                    onClick = { onWakeClick(item) }
+                )
             }
         }
     }

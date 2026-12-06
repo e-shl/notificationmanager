@@ -189,4 +189,10 @@
     <string name="hint_search_rules">Поиск правил по приложению, тексту, каналу или категории…</string>
     <string name="rule_hit_count_badge">×%1$d</string>
     <string name="wake_all_app">Разбудить все (%1$d)</string>
+    <string name="action_wake_all_global">Разбудить все</string>
+    <string name="wake_all_confirm_title">Разбудить все уведомления?</string>
+    <string name="wake_all_confirm_body">Будут разбужены все усыплённые уведомления (%1$d) во всех приложениях. Уведомления, заблокированные активными правилами, могут быть усыплены повторно.</string>
+    <string name="action_reset_builder">Сбросить</string>
+    <string name="action_clear_field_desc">Очистить поле</string>
+    <string name="action_all_apps_star_desc">Все приложения (*)</string>
 </resources>

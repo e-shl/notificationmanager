@@ -57,6 +57,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.notificationmanager.app.R
 import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.data.NotificationStateStore
 import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.model.ActiveNotificationItem
 import com.notificationmanager.app.model.AppMeta
@@ -70,16 +71,17 @@ import kotlinx.coroutines.launch
 fun ShadeScreen(
     engine: NotificationEngine,
     repository: AppRepository,
+    stateStore: NotificationStateStore,
     onNavigateToRegex: (RuleDraftSeed) -> Unit,
     onOpenSettingsTab: () -> Unit,
     onOpenSnoozedTab: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var activeList by remember { mutableStateOf<List<ActiveNotificationItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
+    val activeList by stateStore.activeNotificationsFlow.collectAsState()
+    val isLoading by stateStore.isRefreshingFlow.collectAsState()
     var showHistoryOnly by remember { mutableStateOf(false) }
-    var engineStatus by remember { mutableStateOf(engine.getEngineStatus()) }
+    val engineStatus by stateStore.engineStatusFlow.collectAsState()
     val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
     val historyEntries by repository.historyFlow.collectAsState()
 
@@ -87,26 +89,18 @@ fun ShadeScreen(
     val emptyText = stringResource(R.string.notif_empty_text)
 
     fun refresh() {
-        scope.launch {
-            isLoading = true
-            engineStatus = engine.getEngineStatus()
-            activeList = engine.getActiveNotifications()
-            isLoading = false
-        }
+        scope.launch { stateStore.refreshNow(showIndicator = true) }
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                refresh()
+                stateStore.scheduleRefresh(0L)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-
-    val permVer by engine.permissionVersion.collectAsState()
-    LaunchedEffect(permVer) { refresh() }
 
     val activeKeys = remember(activeList) { activeList.mapTo(HashSet()) { it.key } }
     val historyOnlyItems = remember(historyEntries, activeKeys, emptyTitle, emptyText) {
@@ -384,33 +378,17 @@ private fun AppSpoilerGroup(
                     HorizontalDivider()
 
                     if (isSafeGroup && activeCount > 1) {
-                        Button(
-                            onClick = onSnoozeAllClick,
-                            shape = DesignTokens.ButtonShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                        ) {
-                            Icon(Icons.Default.Snooze, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.snooze_all_app, activeCount),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
+                        CardActionButton(
+                            text = stringResource(R.string.snooze_all_app, activeCount),
+                            icon = Icons.Default.Snooze,
+                            onClick = onSnoozeAllClick
+                        )
                     } else if (!isSafeGroup) {
-                        FilledTonalButton(
-                            onClick = { onRegexClick(null, null, null, null, null) },
-                            shape = DesignTokens.ButtonShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                        ) {
-                            Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.create_rule_for_app, appMeta.label),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
+                        CardTonalActionButton(
+                            text = stringResource(R.string.create_rule_for_app, appMeta.label),
+                            icon = Icons.Default.FilterAlt,
+                            onClick = { onRegexClick(null, null, null, null, null) }
+                        )
                     }
 
                     items.forEachIndexed { idx, item ->

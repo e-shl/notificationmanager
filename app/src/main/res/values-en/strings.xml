@@ -189,4 +189,10 @@
     <string name="hint_search_rules">Search rules by app, regex, channel, or category…</string>
     <string name="rule_hit_count_badge">×%1$d</string>
     <string name="wake_all_app">Wake all (%1$d)</string>
+    <string name="action_wake_all_global">Wake all</string>
+    <string name="wake_all_confirm_title">Wake all notifications?</string>
+    <string name="wake_all_confirm_body">All snoozed notifications (%1$d) across all apps will be woken up. Notifications matched by active rules may be snoozed again.</string>
+    <string name="action_reset_builder">Reset</string>
+    <string name="action_clear_field_desc">Clear field</string>
+    <string name="action_all_apps_star_desc">All apps (*)</string>
 </resources>

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.notificationmanager.app.data.AppRepository
+import com.notificationmanager.app.data.NotificationStateStore
 import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.model.RuleAction
 import com.notificationmanager.app.model.RuleDraftSeed
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var repository: AppRepository
     private lateinit var engine: NotificationEngine
+    private lateinit var stateStore: NotificationStateStore
 
     private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
         if (::engine.isInitialized) engine.notifyPermissionChanged()
@@ -100,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
         repository = AppRepository.getInstance(applicationContext)
         engine = NotificationEngine(applicationContext, repository)
+        stateStore = NotificationStateStore(engine, repository)
         engine.restoreDaemonStateIfNeeded()
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
@@ -109,7 +112,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    NotificationManagerApp(engine = engine, repository = repository)
+                    NotificationManagerApp(engine = engine, repository = repository, stateStore = stateStore)
                 }
             }
         }
@@ -125,7 +128,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun NotificationManagerApp(
     engine: NotificationEngine,
-    repository: AppRepository
+    repository: AppRepository,
+    stateStore: NotificationStateStore
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var targetRuleSeed by remember { mutableStateOf<RuleDraftSeed?>(null) }
@@ -247,6 +251,7 @@ fun NotificationManagerApp(
                     0 -> ShadeScreen(
                         engine = engine,
                         repository = repository,
+                        stateStore = stateStore,
                         onNavigateToRegex = { seed ->
                             targetRuleSeed = seed
                             navTriggerId++
@@ -258,6 +263,7 @@ fun NotificationManagerApp(
                     1 -> SnoozeRegistryScreen(
                         engine = engine,
                         repository = repository,
+                        stateStore = stateStore,
                         onNavigateToRegex = { seed ->
                             targetRuleSeed = seed
                             navTriggerId++
