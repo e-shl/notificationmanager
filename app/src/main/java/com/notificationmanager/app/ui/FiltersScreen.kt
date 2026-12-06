@@ -52,8 +52,12 @@ fun FiltersScreen(
     draftSeed: RuleDraftSeed? = null,
     triggerId: Int = 0,
     externalHighlightRuleId: String? = null,
-    onOpenShadeTab: () -> Unit = {}
+    onOpenShadeTab: () -> Unit = {},
+    onRegexInserterChanged: (((String) -> Unit)?) -> Unit = {}
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onRegexInserterChanged(null) }
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -74,6 +78,13 @@ fun FiltersScreen(
     }
     val rules by repository.rulesFlow.collectAsState()
     val historyEntries by repository.historyFlow.collectAsState()
+    val auditLogs by repository.auditLogsFlow.collectAsState()
+    val ruleHitCounts = remember(auditLogs) {
+        auditLogs.filter { it.ruleId != null && it.type in setOf("DISMISS", "SNOOZE_RULE", "ALLOW") }
+            .groupingBy { it.ruleId!! }
+            .eachCount()
+    }
+    var ruleSearchQuery by remember { mutableStateOf("") }
     val hasTestInHistory = remember(historyEntries) {
         historyEntries.any { it.key.contains("|${context.packageName}|") }
     }
@@ -256,8 +267,24 @@ fun FiltersScreen(
         )
     }
 
-    val dismissRules = remember(rules) { rules.filter { it.action == RuleAction.DISMISS } }
-    val snoozeRules = remember(rules) { rules.filter { it.action == RuleAction.SNOOZE_100Y } }
+    val filteredRules = remember(rules, ruleSearchQuery) {
+        val q = ruleSearchQuery.trim().lowercase()
+        if (q.isEmpty()) rules
+        else rules.filter { r ->
+            val appName = engine.getAppMeta(r.packageName).label.lowercase()
+            r.packageName.lowercase().contains(q) ||
+                appName.contains(q) ||
+                r.whiteListRegex.lowercase().contains(q) ||
+                r.blackListRegex.lowercase().contains(q) ||
+                r.titleRegex.lowercase().contains(q) ||
+                r.textRegex.lowercase().contains(q) ||
+                r.channelIdRegex.lowercase().contains(q) ||
+                r.keyRegex.lowercase().contains(q) ||
+                r.categoryRegex.lowercase().contains(q)
+        }
+    }
+    val dismissRules = remember(filteredRules) { filteredRules.filter { it.action == RuleAction.DISMISS } }
+    val snoozeRules = remember(filteredRules) { filteredRules.filter { it.action == RuleAction.SNOOZE_100Y } }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -413,10 +440,11 @@ fun FiltersScreen(
                         value = pkgInput,
                         onValueChange = { pkgInput = it },
                         label = { Text(stringResource(R.string.label_package)) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) onRegexInserterChanged(null) },
                         singleLine = true
                     )
-                    var isWhiteFocused by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = whiteInput,
                         onValueChange = { whiteInput = it },
@@ -426,13 +454,14 @@ fun FiltersScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { isWhiteFocused = it.isFocused }
+                            .onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    onRegexInserterChanged { tok ->
+                                        whiteInput = insertRegexTokenAtCursor(whiteInput, tok)
+                                    }
+                                }
+                            }
                     )
-                    if (isWhiteFocused) {
-                        RegexQuickKeyboardRow(onInsertToken = { tok ->
-                            whiteInput = insertRegexTokenAtCursor(whiteInput, tok)
-                        })
-                    }
 
                     RuleFieldsSection(
                         useSingleField = useSingleField,
@@ -454,7 +483,7 @@ fun FiltersScreen(
                         onClearKeyRegex = { keyRegexInput = "" },
                         categoryRegex = categoryRegexInput,
                         onClearCategoryRegex = { categoryRegexInput = "" },
-                        isWhitelistFocused = isWhiteFocused
+                        onRegexInserterChanged = onRegexInserterChanged
                     )
 
                     val canAdd = channelRegexInput.isNotBlank() || keyRegexInput.isNotBlank() || categoryRegexInput.isNotBlank() ||
@@ -550,7 +579,9 @@ fun FiltersScreen(
                             value = sandboxTitle,
                             onValueChange = { sandboxTitle = it },
                             label = { Text(stringResource(R.string.label_title_regex), style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) onRegexInserterChanged(null) },
                             singleLine = true
                         )
                     }
@@ -562,7 +593,9 @@ fun FiltersScreen(
                         placeholder = {
                             Text(stringResource(R.string.hint_sandbox_text), style = MaterialTheme.typography.bodySmall)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) onRegexInserterChanged(null) }
                     )
 
                     val verdictColor = when (previewResult.verdict) {
@@ -643,11 +676,40 @@ fun FiltersScreen(
             }
         }
         item {
-            Text(
-                text = stringResource(R.string.active_rules_header, rules.size),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.active_rules_header, filteredRules.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (rules.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = ruleSearchQuery,
+                        onValueChange = { ruleSearchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.hint_search_rules),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        trailingIcon = {
+                            if (ruleSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { ruleSearchQuery = "" }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) onRegexInserterChanged(null) }
+                    )
+                }
+            }
         }
 
         item {
@@ -675,7 +737,9 @@ fun FiltersScreen(
                     rule = rule,
                     appMeta = engine.getAppMeta(rule.packageName),
                     snoozeDurationText = snoozePeriodText,
+                    hitCount = ruleHitCounts[rule.id] ?: 0,
                     isHighlighted = highlightedRuleId == rule.id,
+                    onRegexInserterChanged = onRegexInserterChanged,
                     onToggleEnabled = { enabled ->
                         repository.addOrUpdateRule(rule.copy(enabled = enabled))
                         if (enabled) {
@@ -722,7 +786,9 @@ fun FiltersScreen(
                     rule = rule,
                     appMeta = engine.getAppMeta(rule.packageName),
                     snoozeDurationText = snoozePeriodText,
+                    hitCount = ruleHitCounts[rule.id] ?: 0,
                     isHighlighted = highlightedRuleId == rule.id,
+                    onRegexInserterChanged = onRegexInserterChanged,
                     onToggleEnabled = { enabled ->
                         testScope.launch {
                             repository.addOrUpdateRule(rule.copy(enabled = enabled))
@@ -766,7 +832,9 @@ private fun EditableRuleCard(
     rule: RegexRule,
     appMeta: AppMeta,
     snoozeDurationText: String,
+    hitCount: Int = 0,
     isHighlighted: Boolean,
+    onRegexInserterChanged: (((String) -> Unit)?) -> Unit = {},
     onToggleEnabled: (Boolean) -> Unit,
     onSave: (RegexRule) -> Unit,
     onDelete: () -> Unit
@@ -838,6 +906,13 @@ private fun EditableRuleCard(
                 ) {
                     AppIconBadge(drawable = appMeta.icon, size = 24.dp)
                     MicroChip(text = "#$ruleNumber", accentColor = groupAccent, monospace = true)
+                    if (hitCount > 0) {
+                        MicroChip(
+                            text = stringResource(R.string.rule_hit_count_badge, hitCount),
+                            accentColor = DesignTokens.StatusInfo,
+                            monospace = true
+                        )
+                    }
                     Text(
                         text = appMeta.label,
                         style = MaterialTheme.typography.labelMedium,
@@ -875,26 +950,28 @@ private fun EditableRuleCard(
                 value = editPkg,
                 onValueChange = { editPkg = it },
                 label = { Text(stringResource(R.string.label_package_short), style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) onRegexInserterChanged(null) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodySmall
             )
 
-            var isEditWhiteFocused by remember { mutableStateOf(false) }
             OutlinedTextField(
                 value = editWhite,
                 onValueChange = { editWhite = it },
                 label = { Text(stringResource(R.string.label_whitelist_short), style = MaterialTheme.typography.labelSmall) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { isEditWhiteFocused = it.isFocused },
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            onRegexInserterChanged { tok ->
+                                editWhite = insertRegexTokenAtCursor(editWhite, tok)
+                            }
+                        }
+                    },
                 textStyle = MaterialTheme.typography.bodySmall
             )
-            if (isEditWhiteFocused) {
-                RegexQuickKeyboardRow(onInsertToken = { tok ->
-                    editWhite = insertRegexTokenAtCursor(editWhite, tok)
-                })
-            }
 
             RuleFieldsSection(
                 useSingleField = editSingle,
@@ -916,7 +993,7 @@ private fun EditableRuleCard(
                 onClearKeyRegex = { editKey = "" },
                 categoryRegex = editCategory,
                 onClearCategoryRegex = { editCategory = "" },
-                isWhitelistFocused = isEditWhiteFocused
+                onRegexInserterChanged = onRegexInserterChanged
             )
 
             if (hasChanges && canSave) {

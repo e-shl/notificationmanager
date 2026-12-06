@@ -7,6 +7,7 @@ import com.notificationmanager.app.model.CombineMode
 import com.notificationmanager.app.model.NotificationHistoryEntry
 import com.notificationmanager.app.model.RegexRule
 import com.notificationmanager.app.model.RuleAction
+import com.notificationmanager.app.model.RuleDraftSeed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,13 +126,13 @@ class AppRepository(context: Context) {
         saveRules(updated)
     }
 
-    fun appendAuditLog(actionText: String, type: String = "", ruleId: String? = null) = synchronized(lock) {
+    fun appendAuditLog(actionText: String, type: String = "", ruleId: String? = null, seed: RuleDraftSeed? = null) = synchronized(lock) {
         val now = System.currentTimeMillis()
         val formattedTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(now))
         val line = "[$formattedTime] $actionText"
 
         val current = getAuditLogs().toMutableList()
-        current.add(0, AuditLogEntry(now, line, type, ruleId))
+        current.add(0, AuditLogEntry(now, line, type, ruleId, seed))
         val trimmed = current.take(MAX_AUDIT_ENTRIES)
 
         val array = JSONArray()
@@ -142,6 +143,16 @@ class AppRepository(context: Context) {
                     put("message", entry.message)
                     put("type", entry.type)
                     put("ruleId", entry.ruleId ?: "")
+                    entry.seed?.let { s ->
+                        put("seed", JSONObject().apply {
+                            put("packageName", s.packageName)
+                            put("title", s.title)
+                            put("text", s.text)
+                            put("channelId", s.channelId)
+                            put("key", s.key)
+                            put("category", s.category)
+                        })
+                    }
                 }
             )
         }
@@ -155,12 +166,23 @@ class AppRepository(context: Context) {
         val result = mutableListOf<AuditLogEntry>()
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
+            val parsedSeed = obj.optJSONObject("seed")?.let { s ->
+                RuleDraftSeed(
+                    packageName = s.optString("packageName", ""),
+                    title = s.optString("title", ""),
+                    text = s.optString("text", ""),
+                    channelId = s.optString("channelId", ""),
+                    key = s.optString("key", ""),
+                    category = s.optString("category", "")
+                )
+            }
             result.add(
                 AuditLogEntry(
                     timestamp = obj.getLong("timestamp"),
                     message = obj.getString("message"),
                     type = obj.optString("type", ""),
-                    ruleId = obj.optString("ruleId", "").ifBlank { null }
+                    ruleId = obj.optString("ruleId", "").ifBlank { null },
+                    seed = parsedSeed
                 )
             )
         }

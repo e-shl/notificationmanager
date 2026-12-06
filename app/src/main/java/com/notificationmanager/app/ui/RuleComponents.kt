@@ -115,7 +115,7 @@ fun RuleFieldsSection(
     onClearKeyRegex: (() -> Unit)? = null,
     categoryRegex: String = "",
     onClearCategoryRegex: (() -> Unit)? = null,
-    isWhitelistFocused: Boolean = false
+    onRegexInserterChanged: (((String) -> Unit)?) -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (channelRegex.isNotBlank()) {
@@ -181,6 +181,8 @@ fun RuleFieldsSection(
         }
 
         if (useSingleField) {
+            val latestBlack by rememberUpdatedState(blackRegex)
+            val latestOnBlack by rememberUpdatedState(onBlackRegexChange)
             OutlinedTextField(
                 value = blackRegex,
                 onValueChange = onBlackRegexChange,
@@ -188,16 +190,22 @@ fun RuleFieldsSection(
                 placeholder = {
                     Text(stringResource(R.string.hint_blacklist), style = MaterialTheme.typography.bodySmall)
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            onRegexInserterChanged { tok ->
+                                latestOnBlack(insertRegexTokenAtCursor(latestBlack, tok))
+                            }
+                        }
+                    },
                 textStyle = MaterialTheme.typography.bodySmall
             )
-            if (!isWhitelistFocused) {
-                RegexQuickKeyboardRow(onInsertToken = { tok ->
-                    onBlackRegexChange(insertRegexTokenAtCursor(blackRegex, tok))
-                })
-            }
         } else {
-            var isTitleFocused by remember { mutableStateOf(false) }
+            val latestTitle by rememberUpdatedState(titleRegex)
+            val latestOnTitle by rememberUpdatedState(onTitleRegexChange)
+            val latestText by rememberUpdatedState(textRegex)
+            val latestOnText by rememberUpdatedState(onTextRegexChange)
 
             OutlinedTextField(
                 value = titleRegex,
@@ -208,14 +216,15 @@ fun RuleFieldsSection(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { isTitleFocused = it.isFocused },
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            onRegexInserterChanged { tok ->
+                                latestOnTitle(insertRegexTokenAtCursor(latestTitle, tok))
+                            }
+                        }
+                    },
                 textStyle = MaterialTheme.typography.bodySmall
             )
-            if (isTitleFocused) {
-                RegexQuickKeyboardRow(onInsertToken = { tok ->
-                    onTitleRegexChange(insertRegexTokenAtCursor(titleRegex, tok))
-                })
-            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -251,14 +260,17 @@ fun RuleFieldsSection(
                 placeholder = {
                     Text(stringResource(R.string.hint_text_regex), style = MaterialTheme.typography.bodySmall)
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            onRegexInserterChanged { tok ->
+                                latestOnText(insertRegexTokenAtCursor(latestText, tok))
+                            }
+                        }
+                    },
                 textStyle = MaterialTheme.typography.bodySmall
             )
-            if (!isWhitelistFocused && !isTitleFocused) {
-                RegexQuickKeyboardRow(onInsertToken = { tok ->
-                    onTextRegexChange(insertRegexTokenAtCursor(textRegex, tok))
-                })
-            }
         }
 
         Text(

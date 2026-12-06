@@ -3,6 +3,7 @@ package com.notificationmanager.app.ui
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -70,6 +73,7 @@ import com.notificationmanager.app.data.BackupManager
 import com.notificationmanager.app.data.AppRepository
 import com.notificationmanager.app.engine.NotificationEngine
 import com.notificationmanager.app.engine.NotificationListenerEntry
+import com.notificationmanager.app.model.AppMeta
 import com.notificationmanager.app.model.RuleAction
 import com.notificationmanager.app.model.RuleDraftSeed
 import com.notificationmanager.app.model.SnoozedBackupEntry
@@ -100,6 +104,9 @@ fun SnoozeRegistryScreen(
 
     var pendingMissingQueue by remember { mutableStateOf<List<SnoozedBackupEntry>>(emptyList()) }
     var createdRulesCount by remember { mutableIntStateOf(0) }
+
+    val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+    val snoozedGrouped = remember(snoozedList) { snoozedList.groupBy { it.packageName } }
 
     val rules by repository.rulesFlow.collectAsState()
     val trustedPackages by repository.trustedListenersFlow.collectAsState()
@@ -261,9 +268,9 @@ fun SnoozeRegistryScreen(
             .fillMaxSize()
             .padding(horizontal = DesignTokens.ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.ListSpacing),
-        contentPadding = PaddingValues(top = DesignTokens.ScreenPadding, bottom = 16.dp)
+        contentPadding = PaddingValues(top = DesignTokens.ScreenPadding, bottom = 24.dp)
     ) {
-        item {
+        item(key = "snooze_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -308,17 +315,17 @@ fun SnoozeRegistryScreen(
             }
         }
 
-        item {
+        item(key = "snooze_status") {
             EngineStatusHeader(status = engineStatus, engine = engine, repository = repository, onOpenSettingsTab = onOpenSettingsTab, onOpenShadeTab = onOpenShadeTab)
         }
 
         if (isLoading) {
-            item {
+            item(key = "snooze_loading") {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
 
-        item {
+        item(key = "snooze_listeners") {
             ListenersSpoilerCard(
                 allListeners = allListeners,
                 trustedPackages = trustedPackages,
@@ -326,7 +333,7 @@ fun SnoozeRegistryScreen(
             )
         }
 
-        item {
+        item(key = "snooze_timeline_hdr") {
             Text(
                 text = stringResource(R.string.snoozed_timeline_header, snoozedList.size),
                 style = MaterialTheme.typography.labelLarge,
@@ -335,8 +342,8 @@ fun SnoozeRegistryScreen(
             )
         }
 
-        if (snoozedList.isEmpty()) {
-            item {
+        if (snoozedGrouped.isEmpty()) {
+            item(key = "snooze_empty") {
                 Text(
                     text = stringResource(R.string.snoozed_empty),
                     style = MaterialTheme.typography.bodySmall,
@@ -344,205 +351,43 @@ fun SnoozeRegistryScreen(
                 )
             }
         } else {
-            items(snoozedList, key = { it.key }) { item ->
-                val meta = engine.getAppMeta(item.packageName)
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = DesignTokens.CardShape
-                ) {
-                    Column(
-                        modifier = Modifier.padding(DesignTokens.CardPadding),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            AppIconBadge(drawable = meta.icon, size = 32.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = meta.label,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = "${item.packageName} • ID:${item.shortId}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+            snoozedGrouped.forEach { (pkg, itemsForPkg) ->
+                item(key = "snoozed_pkg_$pkg") {
+                    val isExpanded = expandedMap[pkg] ?: (itemsForPkg.size == 1)
+                    SnoozedAppSpoilerGroup(
+                        appMeta = engine.getAppMeta(pkg),
+                        items = itemsForPkg,
+                        isExpanded = isExpanded,
+                        engine = engine,
+                        snoozeRules = snoozeRules,
+                        dateFormat = dateFormat,
+                        onToggle = { expandedMap[pkg] = !isExpanded },
+                        onWakeAllClick = {
+                            scope.launch {
+                                itemsForPkg.forEach { engine.wakeUpNotification(it.key) }
+                                refresh()
                             }
-                            val isForced = remember(item.key) { engine.isForceSnoozedKey(item.key) }
-                            MicroChip(
-                                text = stringResource(if (isForced) R.string.badge_force_sleeping else R.string.badge_sleeping),
-                                accentColor = if (isForced) DesignTokens.StatusWarning else DesignTokens.StatusSleep
-                            )
-                        }
-
-                        val matchedRuleIdx = remember(item.packageName, snoozeRules) {
-                            snoozeRules.indexOfFirst { it.packageName == "*" || it.packageName == item.packageName }
-                        }
-                        val matchedRule = snoozeRules.getOrNull(matchedRuleIdx)
-
-                        val hasCategory = item.category.isNotBlank() &&
-                            item.category != "\u2014" &&
-                            item.category != "-" &&
-                            item.category.lowercase() != "none"
-
-                        if (item.untilMillis > 0L || matchedRule != null || item.channelId.isNotBlank() || hasCategory) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (item.channelId.isNotBlank()) {
-                                    MicroChip(
-                                        text = stringResource(R.string.label_channel_fmt, item.channelId),
-                                        accentColor = MaterialTheme.colorScheme.secondary,
-                                        monospace = true
-                                    )
-                                }
-                                if (hasCategory) {
-                                    MicroChip(
-                                        text = stringResource(R.string.label_category_fmt, item.category),
-                                        accentColor = MaterialTheme.colorScheme.tertiary,
-                                        monospace = true
-                                    )
-                                }
-                                if (matchedRule != null) {
-                                    Surface(
-                                        shape = DesignTokens.ChipShape,
-                                        color = DesignTokens.StatusSleep.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, DesignTokens.StatusSleep.copy(alpha = 0.45f))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Shield,
-                                                contentDescription = null,
-                                                tint = DesignTokens.StatusSleep,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Text(
-                                                text = "#${matchedRuleIdx + 1}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Bold,
-                                                color = DesignTokens.StatusSleep
-                                            )
-                                        }
-                                    }
-                                }
-                                if (item.untilMillis > 0L) {
-                                    MicroChip(
-                                        text = stringResource(R.string.wakeup_time, dateFormat.format(Date(item.untilMillis))),
-                                        accentColor = DesignTokens.StatusSafe,
-                                        monospace = true
-                                    )
-                                }
+                        },
+                        onWakeClick = { item ->
+                            scope.launch {
+                                engine.wakeUpNotification(item.key)
+                                refresh()
                             }
-                        }
-
-                        if (item.title.isNotBlank() || item.text.isNotBlank()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                if (item.title.isNotBlank()) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                if (item.text.isNotBlank()) {
-                                    Text(
-                                        text = item.text,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3
-                                    )
-                                }
+                        },
+                        onDeleteRuleAndWakeClick = { rule ->
+                            scope.launch {
+                                val woken = engine.deleteRuleAndWakeSnoozed(rule)
+                                Toast.makeText(context, context.getString(R.string.rule_deleted_woken, woken), Toast.LENGTH_SHORT).show()
+                                refresh()
                             }
-                        }
-
-                        Text(
-                            text = stringResource(R.string.label_key_fmt, item.key),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        FilledTonalButton(
-                            onClick = {
-                                onNavigateToRegex(
-                                    RuleDraftSeed(
-                                        packageName = item.packageName,
-                                        title = item.title,
-                                        text = item.text,
-                                        channelId = item.channelId,
-                                        key = item.key,
-                                        category = item.category.takeIf { hasCategory }.orEmpty(),
-                                        defaultAction = RuleAction.SNOOZE_100Y
-                                    )
-                                )
-                            },
-                            shape = DesignTokens.ButtonShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                        ) {
-                            Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.to_rule_builder),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-
-                        if (matchedRule != null) {
-                            FilledTonalButton(
-                                onClick = {
-                                    scope.launch {
-                                        val woken = engine.deleteRuleAndWakeSnoozed(matchedRule)
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.rule_deleted_woken, woken),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        refresh()
-                                    }
-                                },
-                                shape = DesignTokens.ButtonShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                            ) {
-                                Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.action_delete_rule_and_wake, matchedRuleIdx + 1),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        } else {
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        engine.wakeUpNotification(item.key)
-                                        refresh()
-                                    }
-                                },
-                                shape = DesignTokens.ButtonShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
-                            ) {
-                                Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_wakeup), style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
+                        },
+                        onNavigateToRegex = onNavigateToRegex
+                    )
                 }
             }
         }
+
+
     }
 }
 
@@ -615,6 +460,148 @@ private fun ListenersSpoilerCard(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SnoozedAppSpoilerGroup(
+    appMeta: AppMeta,
+    items: List<SnoozedNotificationItem>,
+    isExpanded: Boolean,
+    engine: NotificationEngine,
+    snoozeRules: List<com.notificationmanager.app.model.RegexRule>,
+    dateFormat: SimpleDateFormat,
+    onToggle: () -> Unit,
+    onWakeAllClick: () -> Unit,
+    onWakeClick: (SnoozedNotificationItem) -> Unit,
+    onDeleteRuleAndWakeClick: (com.notificationmanager.app.model.RegexRule) -> Unit,
+    onNavigateToRegex: (RuleDraftSeed) -> Unit
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = DesignTokens.CardShape) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onToggle() }.padding(DesignTokens.CardPadding),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIconBadge(drawable = appMeta.icon, size = 34.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(appMeta.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (appMeta.label != appMeta.packageName) {
+                        Text(appMeta.packageName, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                MicroChip(text = "${items.size}", accentColor = DesignTokens.StatusSleep)
+                Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = stringResource(if (isExpanded) R.string.action_collapse else R.string.action_expand), modifier = Modifier.size(20.dp))
+            }
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(start = DesignTokens.CardPadding, end = DesignTokens.CardPadding, bottom = DesignTokens.CardPadding),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.ListSpacing)
+                ) {
+                    HorizontalDivider()
+                    if (items.size > 1) {
+                        Button(
+                            onClick = onWakeAllClick,
+                            shape = DesignTokens.ButtonShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                        ) {
+                            Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.wake_all_app, items.size), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    items.forEachIndexed { idx, item ->
+                        SnoozedSingleEntryCard(idx + 1, item, engine, snoozeRules, dateFormat, onWakeClick, onDeleteRuleAndWakeClick, onNavigateToRegex)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SnoozedSingleEntryCard(
+    number: Int,
+    item: SnoozedNotificationItem,
+    engine: NotificationEngine,
+    snoozeRules: List<com.notificationmanager.app.model.RegexRule>,
+    dateFormat: SimpleDateFormat,
+    onWakeClick: (SnoozedNotificationItem) -> Unit,
+    onDeleteRuleAndWakeClick: (com.notificationmanager.app.model.RegexRule) -> Unit,
+    onNavigateToRegex: (RuleDraftSeed) -> Unit
+) {
+    val isForced = remember(item.key) { engine.isForceSnoozedKey(item.key) }
+    val matchedRuleIdx = remember(item.packageName, snoozeRules) { snoozeRules.indexOfFirst { it.packageName == "*" || it.packageName == item.packageName } }
+    val matchedRule = snoozeRules.getOrNull(matchedRuleIdx)
+    val hasCategory = item.category.isNotBlank() && item.category != "\u2014" && item.category != "-" && item.category.lowercase() != "none"
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = DesignTokens.CardShape,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, DesignTokens.StatusSleep.copy(alpha = 0.55f))
+    ) {
+        Column(modifier = Modifier.padding(DesignTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MicroChip(text = "#$number • ID:${item.shortId}", accentColor = DesignTokens.StatusInfo, monospace = true)
+                MicroChip(text = stringResource(if (isForced) R.string.badge_force_sleeping else R.string.badge_sleeping), accentColor = if (isForced) DesignTokens.StatusWarning else DesignTokens.StatusSleep)
+                if (item.channelId.isNotBlank()) MicroChip(text = stringResource(R.string.label_channel_fmt, item.channelId), accentColor = MaterialTheme.colorScheme.secondary, monospace = true)
+                if (hasCategory) MicroChip(text = stringResource(R.string.label_category_fmt, item.category), accentColor = MaterialTheme.colorScheme.tertiary, monospace = true)
+                if (matchedRule != null) {
+                    Surface(shape = DesignTokens.ChipShape, color = DesignTokens.StatusSleep.copy(alpha = 0.14f), border = BorderStroke(1.dp, DesignTokens.StatusSleep.copy(alpha = 0.45f))) {
+                        Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Default.Shield, contentDescription = null, tint = DesignTokens.StatusSleep, modifier = Modifier.size(13.dp))
+                            Text("#${matchedRuleIdx + 1}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = DesignTokens.StatusSleep)
+                        }
+                    }
+                }
+                if (item.untilMillis > 0L) MicroChip(text = stringResource(R.string.wakeup_time, dateFormat.format(Date(item.untilMillis))), accentColor = DesignTokens.StatusSafe, monospace = true)
+            }
+            if (item.title.isNotBlank() || item.text.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (item.title.isNotBlank()) Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    if (item.text.isNotBlank()) Text(item.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                }
+            }
+            Text(stringResource(R.string.label_key_fmt, item.key), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton(
+                onClick = { onNavigateToRegex(RuleDraftSeed(item.packageName, item.title, item.text, item.channelId, item.key, item.category.takeIf { hasCategory }.orEmpty(), RuleAction.SNOOZE_100Y)) },
+                shape = DesignTokens.ButtonShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+            ) {
+                Icon(Icons.Default.FilterAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.to_rule_builder), style = MaterialTheme.typography.labelMedium)
+            }
+            if (matchedRule != null) {
+                FilledTonalButton(
+                    onClick = { onDeleteRuleAndWakeClick(matchedRule) },
+                    shape = DesignTokens.ButtonShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                ) {
+                    Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_delete_rule_and_wake, matchedRuleIdx + 1), style = MaterialTheme.typography.labelMedium)
+                }
+            } else {
+                Button(
+                    onClick = { onWakeClick(item) },
+                    shape = DesignTokens.ButtonShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp)
+                ) {
+                    Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_wakeup), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

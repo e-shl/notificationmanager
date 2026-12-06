@@ -14,7 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
@@ -125,199 +126,184 @@ fun ShadeScreen(
         displayedItems.filter { it.group == SuppressionGroup.REGEX_CANCEL }.groupBy { it.packageName }
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = DesignTokens.ScreenPadding),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.ListSpacing),
-        contentPadding = PaddingValues(top = DesignTokens.ScreenPadding, bottom = 16.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = DesignTokens.ScreenPadding,
+                end = DesignTokens.ScreenPadding,
+                top = DesignTokens.ScreenPadding,
+                bottom = 24.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.ListSpacing)
     ) {
-        item {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.shade_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.shade_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                FilledTonalIconButton(
+                    onClick = onOpenSnoozedTab,
+                    modifier = Modifier.size(34.dp)
                 ) {
-                    FilledTonalIconButton(
-                        onClick = onOpenSnoozedTab,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Snooze,
-                            contentDescription = stringResource(R.string.action_snooze_registry),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    FilledTonalIconButton(
-                        onClick = { refresh() },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.action_refresh),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        Icons.Default.Snooze,
+                        contentDescription = stringResource(R.string.action_snooze_registry),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                FilledTonalIconButton(
+                    onClick = { refresh() },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.action_refresh),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
 
-        item {
-            EngineStatusHeader(status = engineStatus, engine = engine, repository = repository, onOpenSettingsTab = onOpenSettingsTab)
-        }
+        EngineStatusHeader(status = engineStatus, engine = engine, repository = repository, onOpenSettingsTab = onOpenSettingsTab)
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = showHistoryOnly,
-                    onClick = { showHistoryOnly = !showHistoryOnly },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.filter_history_only, historyOnlyItems.size),
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                )
-                if (historyEntries.isNotEmpty()) {
-                    IconButton(
-                        onClick = { repository.clearHistory() },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteSweep,
-                            contentDescription = stringResource(R.string.action_clear_history),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = showHistoryOnly,
+                onClick = { showHistoryOnly = !showHistoryOnly },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.filter_history_only, historyOnlyItems.size),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            )
+            if (historyEntries.isNotEmpty()) {
+                IconButton(
+                    onClick = { repository.clearHistory() },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteSweep,
+                        contentDescription = stringResource(R.string.action_clear_history),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
 
         if (isLoading) {
-            item {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
-        item {
-            val totalSafe = safeGrouped.values.sumOf { it.size }
-            Text(
-                text = stringResource(R.string.shade_safe_header, totalSafe, engine.getSnoozePeriodText()),
-                style = MaterialTheme.typography.labelLarge,
-                color = DesignTokens.StatusSleep,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        val totalSafe = safeGrouped.values.sumOf { it.size }
+        Text(
+            text = stringResource(R.string.shade_safe_header, totalSafe, engine.getSnoozePeriodText()),
+            style = MaterialTheme.typography.labelLarge,
+            color = DesignTokens.StatusSleep,
+            fontWeight = FontWeight.Bold
+        )
 
         if (safeGrouped.isEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.shade_safe_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = stringResource(R.string.shade_safe_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             safeGrouped.forEach { (pkg, itemsForPkg) ->
-                item(key = "safe_$pkg") {
-                    val spoilerKey = "safe_$pkg"
-                    val isExpanded = expandedMap[spoilerKey] ?: (itemsForPkg.size == 1)
-                    val activeItemsForPkg = itemsForPkg.filterNot { it.isOnlyInHistory }
-                    AppSpoilerGroup(
-                        appMeta = engine.getAppMeta(pkg),
-                        items = itemsForPkg,
-                        activeCount = activeItemsForPkg.size,
-                        isSafeGroup = true,
-                        isExpanded = isExpanded,
-                        snoozeDurationText = engine.getSnoozePeriodText(),
-                        onToggle = { expandedMap[spoilerKey] = !isExpanded },
-                        onSnoozeAllClick = {
-                            scope.launch {
-                                activeItemsForPkg.forEach { engine.snoozeForOneYear(it) }
-                                refresh()
-                            }
-                        },
-                        onSnoozeClick = { item ->
-                            scope.launch {
-                                engine.snoozeForOneYear(item)
-                                refresh()
-                            }
-                        },
-                        onRegexClick = { t, b, ch, k, cat ->
-                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), cat.orEmpty(), RuleAction.SNOOZE_100Y))
-                        },
-                        onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
-                    )
-                }
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(4.dp))
-            val totalUnsafe = unsafeGrouped.values.sumOf { it.size }
-            Text(
-                text = stringResource(R.string.shade_unsafe_header, totalUnsafe),
-                style = MaterialTheme.typography.labelLarge,
-                color = DesignTokens.StatusWarning,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        if (unsafeGrouped.isEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.shade_unsafe_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                val spoilerKey = "safe_$pkg"
+                val isExpanded = expandedMap[spoilerKey] ?: (itemsForPkg.size == 1)
+                val activeItemsForPkg = itemsForPkg.filterNot { it.isOnlyInHistory }
+                AppSpoilerGroup(
+                    appMeta = engine.getAppMeta(pkg),
+                    items = itemsForPkg,
+                    activeCount = activeItemsForPkg.size,
+                    isSafeGroup = true,
+                    isExpanded = isExpanded,
+                    snoozeDurationText = engine.getSnoozePeriodText(),
+                    onToggle = { expandedMap[spoilerKey] = !isExpanded },
+                    onSnoozeAllClick = {
+                        scope.launch {
+                            activeItemsForPkg.forEach { engine.snoozeForOneYear(it) }
+                            refresh()
+                        }
+                    },
+                    onSnoozeClick = { item ->
+                        scope.launch {
+                            engine.snoozeForOneYear(item)
+                            refresh()
+                        }
+                    },
+                    onRegexClick = { t, b, ch, k, cat ->
+                        onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), cat.orEmpty(), RuleAction.SNOOZE_100Y))
+                    },
+                    onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
                 )
             }
+        }
+
+        Spacer(Modifier.height(4.dp))
+        val totalUnsafe = unsafeGrouped.values.sumOf { it.size }
+        Text(
+            text = stringResource(R.string.shade_unsafe_header, totalUnsafe),
+            style = MaterialTheme.typography.labelLarge,
+            color = DesignTokens.StatusWarning,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (unsafeGrouped.isEmpty()) {
+            Text(
+                text = stringResource(R.string.shade_unsafe_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             unsafeGrouped.forEach { (pkg, itemsForPkg) ->
-                item(key = "unsafe_$pkg") {
-                    val spoilerKey = "unsafe_$pkg"
-                    val isExpanded = expandedMap[spoilerKey] ?: false
-                    AppSpoilerGroup(
-                        appMeta = engine.getAppMeta(pkg),
-                        items = itemsForPkg,
-                        activeCount = itemsForPkg.count { !it.isOnlyInHistory },
-                        isSafeGroup = false,
-                        isExpanded = isExpanded,
-                        snoozeDurationText = engine.getSnoozePeriodText(),
-                        onToggle = { expandedMap[spoilerKey] = !isExpanded },
-                        onSnoozeAllClick = {},
-                        onSnoozeClick = { item ->
-                            scope.launch {
-                                engine.snoozeForOneYear(item)
-                                refresh()
-                            }
-                        },
-                        onRegexClick = { t, b, ch, k, cat ->
-                            onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), cat.orEmpty(), RuleAction.DISMISS))
-                        },
-                        onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
-                    )
-                }
+                val spoilerKey = "unsafe_$pkg"
+                val isExpanded = expandedMap[spoilerKey] ?: false
+                AppSpoilerGroup(
+                    appMeta = engine.getAppMeta(pkg),
+                    items = itemsForPkg,
+                    activeCount = itemsForPkg.count { !it.isOnlyInHistory },
+                    isSafeGroup = false,
+                    isExpanded = isExpanded,
+                    snoozeDurationText = engine.getSnoozePeriodText(),
+                    onToggle = { expandedMap[spoilerKey] = !isExpanded },
+                    onSnoozeAllClick = {},
+                    onSnoozeClick = { item ->
+                        scope.launch {
+                            engine.snoozeForOneYear(item)
+                            refresh()
+                        }
+                    },
+                    onRegexClick = { t, b, ch, k, cat ->
+                        onNavigateToRegex(RuleDraftSeed(pkg, t.orEmpty(), b.orEmpty(), ch.orEmpty(), k.orEmpty(), cat.orEmpty(), RuleAction.DISMISS))
+                    },
+                    onRemoveHistoryClick = { item -> repository.removeHistoryEntry(item.key) }
+                )
             }
         }
     }

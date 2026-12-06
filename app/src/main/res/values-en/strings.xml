@@ -186,4 +186,7 @@
     <string name="label_category_fmt">Category: %1$s</string>
     <string name="preset_category">Category: %1$s</string>
     <string name="category_filter_chip">Category: %1$s</string>
+    <string name="hint_search_rules">Search rules by app, regex, channel, or category…</string>
+    <string name="rule_hit_count_badge">×%1$d</string>
+    <string name="wake_all_app">Wake all (%1$d)</string>
 </resources>

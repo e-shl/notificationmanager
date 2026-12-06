@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,12 +30,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
@@ -50,11 +55,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +80,7 @@ import com.notificationmanager.app.ui.AppIconBadge
 import com.notificationmanager.app.ui.DesignTokens
 import com.notificationmanager.app.ui.EmeraldDarkColorScheme
 import com.notificationmanager.app.ui.FiltersScreen
+import com.notificationmanager.app.ui.RegexQuickKeyboardRow
 import com.notificationmanager.app.ui.ShadeScreen
 import com.notificationmanager.app.ui.SnoozeRegistryScreen
 import kotlinx.coroutines.launch
@@ -117,6 +131,17 @@ fun NotificationManagerApp(
     var targetRuleSeed by remember { mutableStateOf<RuleDraftSeed?>(null) }
     var navTriggerId by remember { mutableIntStateOf(0) }
     var highlightRuleFromLog by remember { mutableStateOf<String?>(null) }
+    var activeRegexInserter by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    val rootView = LocalView.current
+    var isKeyboardOpen by remember { mutableStateOf(false) }
+    DisposableEffect(rootView) {
+        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            val insets = ViewCompat.getRootWindowInsets(rootView)
+            isKeyboardOpen = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        rootView.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        onDispose { rootView.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+    }
 
     val logs by repository.auditLogsFlow.collectAsState()
     val rules by repository.rulesFlow.collectAsState()
@@ -125,8 +150,26 @@ fun NotificationManagerApp(
     val maxHeightPx = with(density) { 380.dp.toPx() }
     val sheetHeightPx = remember { Animatable(minHeightPx) }
     val sheetScope = rememberCoroutineScope()
+    var isNavHiddenByScroll by remember { mutableStateOf(false) }
+
+    val scrollHideConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val isExpanded = sheetHeightPx.value > minHeightPx + 10f
+                if (!isExpanded) {
+                    if (available.y < -12f) {
+                        isNavHiddenByScroll = true
+                    } else if (available.y > 12f) {
+                        isNavHiddenByScroll = false
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollHideConnection),
         topBar = {
             TopAppBar(
                 title = {
@@ -138,51 +181,68 @@ fun NotificationManagerApp(
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.NotificationsActive, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.tab_shade),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            val currentInserter = activeRegexInserter
+            if (selectedTab == 2 && isKeyboardOpen && currentInserter != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 8.dp
+                ) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            RegexQuickKeyboardRow(onInsertToken = currentInserter)
+                        }
                     }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Snooze, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.tab_snoozed),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Security, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.tab_filters),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                )
+                }
+            } else if (!isKeyboardOpen && !isNavHiddenByScroll) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Default.NotificationsActive, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.tab_shade),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Default.Snooze, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.tab_snoozed),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Default.Security, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.tab_filters),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
             }
         }
     ) { paddingValues ->
-        Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-            Box(modifier = Modifier.fillMaxSize().padding(bottom = 28.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
                     0 -> ShadeScreen(
                         engine = engine,
@@ -212,21 +272,21 @@ fun NotificationManagerApp(
                         draftSeed = targetRuleSeed,
                         triggerId = navTriggerId,
                         externalHighlightRuleId = highlightRuleFromLog,
-                        onOpenShadeTab = { selectedTab = 0 }
+                        onOpenShadeTab = { selectedTab = 0 },
+                        onRegexInserterChanged = { activeRegexInserter = it }
                     )
                 }
             }
 
+            val isSheetExpanded = sheetHeightPx.value > minHeightPx + 10f
             val currentSheetHeightDp = with(density) { sheetHeightPx.value.toDp() }
-            Surface(
+            val sheetShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(currentSheetHeightDp),
-                shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
-                color = NavigationBarDefaults.containerColor,
-                tonalElevation = NavigationBarDefaults.Elevation,
-                shadowElevation = 8.dp
+                    .height(currentSheetHeightDp)
+                    .clip(sheetShape)
+                    .background(NavigationBarDefaults.containerColor)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
@@ -270,7 +330,7 @@ fun NotificationManagerApp(
                             }
                         }
                     }
-                    if (sheetHeightPx.value > minHeightPx + 10f) {
+                    if (isSheetExpanded) {
                         Column(
                             modifier = Modifier.fillMaxSize().padding(horizontal = DesignTokens.ScreenPadding).padding(bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -308,11 +368,15 @@ fun NotificationManagerApp(
                                                 else -> null
                                             }
                                         }
-                                        val logPkg = remember(entry.message) {
-                                            Regex("""\]\s+\[([^:\]]+)""").find(entry.message)?.groupValues?.getOrNull(1).orEmpty()
+                                        val logPkg = remember(entry.message, entry.seed) {
+                                            entry.seed?.packageName?.takeIf { it.isNotBlank() }
+                                                ?: entry.message.substringAfter("] [", "").substringBefore(":").substringBefore("]")
                                         }
                                         val logAppMeta = remember(logPkg) {
                                             if (logPkg.isNotEmpty()) engine.getAppMeta(logPkg) else null
+                                        }
+                                        val draftSeedForLog = remember(entry, logPkg) {
+                                            entry.seed ?: if (logPkg.isNotEmpty()) RuleDraftSeed(packageName = logPkg) else null
                                         }
                                         Surface(
                                             modifier = Modifier.fillMaxWidth().clickable {
@@ -327,7 +391,7 @@ fun NotificationManagerApp(
                                             border = BorderStroke(1.dp, logAccent.copy(alpha = 0.3f))
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(10.dp),
+                                                modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
@@ -341,6 +405,24 @@ fun NotificationManagerApp(
                                                     color = logAccent,
                                                     modifier = Modifier.weight(1f)
                                                 )
+                                                if (draftSeedForLog != null) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            targetRuleSeed = draftSeedForLog
+                                                            navTriggerId++
+                                                            selectedTab = 2
+                                                            sheetScope.launch { sheetHeightPx.animateTo(minHeightPx, tween(200)) }
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.AddCircleOutline,
+                                                            contentDescription = stringResource(R.string.to_rule_builder),
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

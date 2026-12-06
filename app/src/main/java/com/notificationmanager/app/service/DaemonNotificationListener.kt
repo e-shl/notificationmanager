@@ -102,6 +102,14 @@ class DaemonNotificationListener : NotificationListenerService() {
                 }
             }
         }
+        val auditSeed = com.notificationmanager.app.model.RuleDraftSeed(
+            packageName = effectivePkg,
+            title = title,
+            text = text,
+            channelId = channelId,
+            key = sbn.key,
+            category = notif.category.orEmpty()
+        )
 
         if (!isTest) {
             appMetaCache.refreshFromSbn(this, sbn)
@@ -131,7 +139,8 @@ class DaemonNotificationListener : NotificationListenerService() {
                     repository.appendAuditLog(
                         prefix + getString(R.string.log_rule_allowed, effectivePkg, shortId, label, outcome.token),
                         "ALLOW",
-                        outcome.rule.id
+                        outcome.rule.id,
+                        auditSeed
                     )
                 }
             }
@@ -143,7 +152,8 @@ class DaemonNotificationListener : NotificationListenerService() {
                     repository.appendAuditLog(
                         prefix + getString(R.string.log_rule_snoozed, effectivePkg, shortId, label, outcome.token),
                         "SNOOZE_RULE",
-                        outcome.rule.id
+                        outcome.rule.id,
+                        auditSeed
                     )
                 } else {
                     if (!isTest) repository.updateHistoryStatus(sbn.key, "DISMISSED")
@@ -151,7 +161,8 @@ class DaemonNotificationListener : NotificationListenerService() {
                     repository.appendAuditLog(
                         prefix + getString(R.string.log_rule_dismissed, effectivePkg, shortId, label, outcome.token),
                         "DISMISS",
-                        outcome.rule.id
+                        outcome.rule.id,
+                        auditSeed
                     )
                 }
             }
@@ -171,7 +182,7 @@ class DaemonNotificationListener : NotificationListenerService() {
                             status = ""
                         )
                     )
-                    repository.appendAuditLog(prefix + getString(R.string.log_test_no_match, effectivePkg, shortId), "TEST")
+                    repository.appendAuditLog(prefix + getString(R.string.log_test_no_match, effectivePkg, shortId), "TEST", null, auditSeed)
                 }
             }
         }

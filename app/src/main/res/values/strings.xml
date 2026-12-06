@@ -186,4 +186,7 @@
     <string name="label_category_fmt">Категория: %1$s</string>
     <string name="preset_category">Категория: %1$s</string>
     <string name="category_filter_chip">Категория: %1$s</string>
+    <string name="hint_search_rules">Поиск правил по приложению, тексту, каналу или категории…</string>
+    <string name="rule_hit_count_badge">×%1$d</string>
+    <string name="wake_all_app">Разбудить все (%1$d)</string>
 </resources>

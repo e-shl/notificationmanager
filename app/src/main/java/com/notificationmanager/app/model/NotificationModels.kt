@@ -167,7 +167,8 @@ data class AuditLogEntry(
     val timestamp: Long,
     val message: String,
     val type: String = "",
-    val ruleId: String? = null
+    val ruleId: String? = null,
+    val seed: RuleDraftSeed? = null
 )
 
 data class EngineStatus(
